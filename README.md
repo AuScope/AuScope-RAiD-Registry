@@ -1,316 +1,68 @@
-# Docker Compose setup for CKAN
+# AuScope RAiD Registry
 
-- [Docker Compose setup for CKAN](#docker-compose-setup-for-ckan)
-  - [1. Overview](#1-overview)
-  - [2. Installing Docker](#2-installing-docker)
-  - [3. docker compose _vs_ docker-compose](#3-docker-compose-vs-docker-compose)
-  - [4. Install (build and run) CKAN plus dependencies](#4-install-build-and-run-ckan-plus-dependencies)
-    - [Base mode](#base-mode)
-    - [Development mode](#development-mode)
-      - [Create an extension](#create-an-extension)
-  - [5. CKAN images](#5-ckan-images)
-  - [6. Extending the base images](#6-extending-the-base-images)
-  - [7. Applying patches](#7-applying-patches)
-  - [8. pdb](#8-pdb)
-  - [9. Datastore and datapusher](#9-datastore-and-datapusher)
-  - [10. NGINX](#10-nginx)
-  - [11. envvars](#11-envvars)
-  - [12. CKAN_SITE_URL](#12-ckan_site_url)
-  - [13. Manage new users](#13-manage-new-users)
-  - [14. Changing the base image](#14-changing-the-base-image)
-  - [15. Replacing DataPusher with XLoader](#15-replacing-datapusher-with-xloader)
-  - [Copying and License](#copying-and-license)
-- [Github Pipeline](#github-pipeline)
-  - [Branches](#branches)
-- [ckanext-oidc-pkce](#ckanext-oidc-pkce)
+The Phase 1 development stack runs CKAN 2.12.1 on Python 3.14 with PostgreSQL, Solr and Redis. This repository owns the Docker images, service configuration and startup wiring. [AuScope Core](https://github.com/AuScope/ckanext-auscope-core/tree/102a5d90781f55d5fed775eddee26cb8a7e43da7) supplies the shared header, footer, homepage, stylesheet and logos. The application sets the registry title through CKAN's `ckan.site_title`.
 
-## 1. Overview
+## Run locally
 
-This is a set of configuration and setup files to run a CKAN site.
+Install Docker with the Compose V2 plugin. From the repository root, copy the environment template. Keep the development values local.
 
-The CKAN images used are from the official CKAN [ckan-docker](https://github.com/ckan/ckan-docker-base) repo
-
-The non-CKAN images are as follows:
-
-- DataPusher: CKAN's [pre-configured DataPusher image](https://github.com/ckan/ckan-base/tree/main/datapusher).
-- PostgreSQL: Official PostgreSQL image. Database files are stored in a named volume.
-- Solr: CKAN's [pre-configured Solr image](https://github.com/ckan/ckan-solr). Index data is stored in a named volume.
-- Redis: standard Redis image
-- NGINX: latest stable nginx image that includes SSL and Non-SSL endpoints
-
-The site is configured using environment variables that you can set in the `.env` file.
-
-## 2. Installing Docker
-
-Install Docker by following the following instructions: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/)
-
-To verify a successful Docker installation, run `docker run hello-world` and `docker version`. These commands should output
-versions for client and server.
-
-## 3. docker compose _vs_ docker-compose
-
-All Docker Compose commands in this README will use the V2 version of Compose ie: `docker compose`. The older version (V1)
-used the `docker-compose` command. Please see [Docker Compose](https://docs.docker.com/compose/compose-v2/) for
-more information.
-
-## 4. Install (build and run) CKAN plus dependencies
-
-#### Base mode
-
-Use this if you are a maintainer and will not be making code changes to CKAN or to CKAN extensions
-
-Copy the included `.env.example` and rename it to `.env`. Modify it depending on your own needs.
-
-Please note that when accessing CKAN directly (via a browser) ie: not going through NGINX you will need to make sure you have "ckan" set up
-to be an alias to localhost in the local hosts file. Either that or you will need to change the `.env` entry for CKAN_SITE_URL
-
-Using the default values on the `.env.example` file will get you a working CKAN instance. There is a sysadmin user created by default with the values defined in `CKAN_SYSADMIN_NAME` and `CKAN_SYSADMIN_PASSWORD`(`ckan_admin` and `test1234` by default). This should be obviously changed before running this setup as a public CKAN instance.
-
-To build the images:
-
-    docker compose build
-
-To start the containers:
-
-    docker compose up
-
-This will start up the containers in the current window. By default the containers will log direct to this window with each container
-using a different colour. You could also use the -d "detach mode" option ie: `docker compose up -d` if you wished to use the current
-window for something else.
-
-At the end of the container start sequence there should be 6 containers running
-
-![Screenshot 2022-12-12 at 10 36 21 am](https://user-images.githubusercontent.com/54408245/207012236-f9571baa-4d99-4ffe-bd93-30b11c4829e0.png)
-
-After this step, CKAN should be running at `CKAN_SITE_URL`.
-
-#### Development mode
-
-Use this mode if you are making code changes to CKAN and either creating new extensions or making code changes to existing extensions. This mode also uses the `.env` file for config options.
-
-To develop local extensions use the `docker-compose.dev.yml` file:
-
-To build the images:
-
-    docker compose -f docker-compose.dev.yml build
-
-To start the containers:
-
-    docker compose -f docker-compose.dev.yml up
-
-See [CKAN Images](#ckan-images) for more details of what happens when using development mode.
-
-##### Create an extension
-
-You can use the ckan [extension](https://docs.ckan.org/en/latest/extensions/tutorial.html#creating-a-new-extension) instructions to create a CKAN extension, only executing the command inside the CKAN container and setting the mounted `src/` folder as output:
-
-    docker compose -f docker-compose.dev.yml exec ckan-dev /bin/sh -c "ckan generate extension --output-dir /srv/app/src_extensions"
-
-![Screenshot 2023-02-22 at 1 45 55 pm](https://user-images.githubusercontent.com/54408245/220623568-b4e074c7-6d07-4d27-ae29-35ce70961463.png)
-
-The new extension files and directories are created in the `/srv/app/src_extensions/` folder in the running container. They will also exist in the local src/ directory as local `/src` directory is mounted as `/srv/app/src_extensions/` on the ckan container. You might need to change the owner of its folder to have the appropiate permissions.
-
-## 5. CKAN images
-
-![ckan images](https://user-images.githubusercontent.com/54408245/207079416-a01235af-2dea-4425-b6fd-f8c3687dd993.png)
-
-The Docker image config files used to build your CKAN project are located in the `ckan/` folder. There are two Docker files:
-
-- `Dockerfile`: this is based on `ckan/ckan-base:<version>`, a base image located in the DockerHub repository, that has CKAN installed along with all its dependencies, properly configured and running on [uWSGI](https://uwsgi-docs.readthedocs.io/en/latest/) (production setup)
-- `Dockerfile.dev`: this is based on `ckan/ckan-base:<version>-dev` also located located in the DockerHub repository, and extends `ckan/ckan-base:<version>` to include:
-
-  - Any extension cloned on the `src` folder will be installed in the CKAN container when booting up Docker Compose (`docker compose up`). This includes installing any requirements listed in a `requirements.txt` (or `pip-requirements.txt`) file and running `python setup.py develop`.
-  - CKAN is started running this: `/usr/bin/ckan -c /srv/app/ckan.ini run -H 0.0.0.0`.
-  - Make sure to add the local plugins to the `CKAN__PLUGINS` env var in the `.env` file.
-
-- Any custom changes to the scripts run during container start up can be made to scripts in the `setup/` directory. For instance if you wanted to change the port on which CKAN runs you would need to make changes to the Docker Compose yaml file, and the `start_ckan.sh.override` file. Then you would need to add the following line to the Dockerfile ie: `COPY setup/start_ckan.sh.override ${APP_DIR}/start_ckan.sh`. The `start_ckan.sh` file in the locally built image would override the `start_ckan.sh` file included in the base image
-
-## 6. Extending the base images
-
-You can modify the docker files to build your own customized image tailored to your project, installing any extensions and extra requirements needed. For example here is where you would update to use a different CKAN base image ie: `ckan/ckan-base:<new version>`
-
-To perform extra initialization steps you can add scripts to your custom images and copy them to the `/docker-entrypoint.d` folder (The folder should be created for you when you build the image). Any `*.sh` and `*.py` file in that folder will be executed just after the main initialization script ([`prerun.py`](https://github.com/ckan/ckan-docker-base/blob/main/ckan-2.9/base/setup/prerun.py)) is executed and just before the web server and supervisor processes are started.
-
-For instance, consider the following custom image:
-
-```
-ckan
-├── docker-entrypoint.d
-│   └── setup_validation.sh
-├── Dockerfile
-└── Dockerfile.dev
-
+```sh
+cp .env.raid.example .env.raid
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --build --wait --wait-timeout 240
 ```
 
-We want to install an extension like [ckanext-validation](https://github.com/frictionlessdata/ckanext-validation) that needs to create database tables on startup time. We create a `setup_validation.sh` script in a `docker-entrypoint.d` folder with the necessary commands:
+Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first startup. Use the credentials in `.env.raid` to sign in at `/user/login` and open `/dataset` to search the catalogue.
 
-```bash
-#!/bin/bash
+| Variable | Purpose |
+| --- | --- |
+| `RAID_DB_PASSWORD` | Required PostgreSQL application password. Use letters, digits, hyphens or underscores so it can be embedded in the database URL. |
+| `RAID_POSTGRES_PASSWORD` | Required PostgreSQL bootstrap administrator password. |
+| `RAID_ADMIN_PASSWORD` | Required initial CKAN sysadmin password. |
+| `RAID_ADMIN_NAME` | Initial CKAN sysadmin username. Defaults to `raid_admin`. |
+| `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
+| `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
 
-# Create DB tables if not there
-ckan -c /srv/app/ckan.ini validation init-db
+Set database passwords before the first startup. PostgreSQL creates its accounts when the development volume is empty. The commands specify the RAiD project and environment file so the legacy `.env`, containers and volumes can be used independently. The RAiD project owns its CKAN storage, PostgreSQL data and Solr index. Backend services are reachable over the Compose network.
+
+## Development workflow
+
+```sh
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml ps
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml logs -f ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml down
 ```
 
-And then in our `Dockerfile.dev` file we install the extension and copy the initialization scripts:
+Run the startup command again after updating an image or package pin. `down` preserves the development volumes. If the host port changes, use that port in the URLs below.
 
-```Dockerfile
-FROM ckan/ckan-base:2.9.7-dev
-
-RUN pip install -e git+https://github.com/frictionlessdata/ckanext-validation.git#egg=ckanext-validation && \
-    pip install -r https://raw.githubusercontent.com/frictionlessdata/ckanext-validation/master/requirements.txt
-
-COPY docker-entrypoint.d/* /docker-entrypoint.d/
+```sh
+curl -fsS http://localhost:5012/api/3/action/status_show
+curl -fsS http://localhost:5012/api/3/action/package_search
+curl -fsS http://localhost:5012/api/3/action/scheming_dataset_schema_list
 ```
 
-NB: There are a number of extension examples commented out in the Dockerfile.dev file
+Expect CKAN version `2.12.1`, an enabled `auscope_core` extension, successful dataset search, and an empty Scheming schema list. A fresh database starts with an empty catalogue.
 
-## 7. Applying patches
+## Dependencies and configuration
 
-When building your project specific CKAN images (the ones defined in the `ckan/` folder), you can apply patches
-to CKAN core or any of the built extensions. To do so create a folder inside `ckan/patches` with the name of the
-package to patch (ie `ckan` or `ckanext-??`). Inside you can place patch files that will be applied when building
-the images. The patches will be applied in alphabetical order, so you can prefix them sequentially if necessary.
+| Component | Pin |
+| --- | --- |
+| CKAN development base | `ckan/ckan-dev:2.12.1` |
+| PostgreSQL | `postgres:17.10-alpine` |
+| Solr | `ckan/ckan-solr:2.12-solr9.9` |
+| Redis | `redis:7.4.12-alpine` |
+| AuScope Core | `102a5d90781f55d5fed775eddee26cb8a7e43da7` |
+| CKAN Scheming 3.1.0 | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
+| Python dependencies added by Scheming | `ckanapi==4.11`, `docopt==0.6.2` |
 
-For instance, check the following example image folder:
+The CKAN image installs Core and Scheming from the Git revisions in [ckan/raid/requirements.txt](ckan/raid/requirements.txt). Compose enables `auscope_core`, `scheming_datasets`, `image_view`, `text_view` and `envvars`. Scheming loads its built-in presets and CKAN uses its standard dataset, organization and group forms until the registry defines its schema. The official CKAN image supplies initialization and the development server. RAiD uses its own session and remember-me cookie names so it can share the localhost hostname with the legacy stack. The PostgreSQL image reuses the repository's CKAN database initialization script and normalizes its line endings during the build.
 
-```
-ckan
-├── patches
-│   ├── ckan
-│   │   ├── 01_datasets_per_page.patch
-│   │   ├── 02_groups_per_page.patch
-│   │   ├── 03_or_filters.patch
-│   └── ckanext-harvest
-│       └── 01_resubmit_objects.patch
-├── setup
-├── Dockerfile
-└── Dockerfile.dev
+## Phase 1 scope
 
-```
+- Local authentication, dataset permissions and search follow standard CKAN behavior. Review AAF/OIDC, case-insensitive email login, organization roles, private record access and publication transitions before adopting a production workflow. The legacy PIDINST theme overrode authentication, action authorization, DOI publication rules and search filters.
+- DataStore and DataPusher are outside the Phase 1 service set. The legacy DataPusher image is `0.0.20`. If tabular ingestion becomes a requirement, validate it with CKAN 2.12.1, DataStore permissions and a scoped CKAN API token before enabling it.
+- Phase 2 can integrate a pinned AuScope Composite revision, define the RAiD dataset schema in `ckanext-auscope-raid` and test composite field round-trips, indexing and record permissions. ARDC API calls and RAiD minting remain future work.
+- The inherited PIDINST Compose files, deployment workflows, extension source and startup overrides serve the legacy setup. Phase 1 uses `docker-compose.raid.yml` and starts with its own data.
 
-## 8. pdb
+## License
 
-Add these lines to the `ckan-dev` service in the docker-compose.dev.yml file
-
-![pdb](https://user-images.githubusercontent.com/54408245/179964232-9e98a451-5fe9-4842-ba9b-751bcc627730.png)
-
-Debug with pdb (example) - Interact with `docker attach $(docker container ls -qf name=ckan)`
-
-command: `python -m pdb /usr/lib/ckan/venv/bin/ckan --config /srv/app/ckan.ini run --host 0.0.0.0 --passthrough-errors`
-
-## 9. Datastore and datapusher
-
-The Datastore database and user is created as part of the entrypoint scripts for the db container. There is also a Datapusher container
-running the latest version of Datapusher.
-
-## DataPusher setup (API token)
-
-DataPusher needs an API token to call CKAN and load tabular resources (e.g. CSV) into the DataStore.  
-Without a valid token, uploads will still work, but **DataStore active** will remain `False` and the **Data API** button will not appear.
-
-### 1) Create a dedicated API token (one-time)
-Create (or use) a dedicated CKAN user (recommended: `datapusher`) and generate a token. Alternatively, `ckan_admin` can be 
-used but not recommended. You can use the UI to create the API token for a user.
-
-### 2) Provide the token via environment variable
-
-Add the token to your .env (or Docker/K8s secret) as:
-
-DATAPUSHER_API_TOKEN=<paste-token-here>
-
-## 10. NGINX
-
-The base Docker Compose configuration uses an NGINX image as the front-end (ie: reverse proxy). It includes HTTPS running on port number 8443. A "self-signed" SSL certificate is generated as part of the ENTRYPOINT. The NGINX `server_name` directive and the `CN` field in the SSL certificate have been both set to 'localhost'. This should obviously not be used for production.
-
-Creating the SSL cert and key files as follows:
-`openssl req -new -newkey rsa:4096 -days 365 -nodes -x509 -subj "/C=DE/ST=Berlin/L=Berlin/O=None/CN=localhost" -keyout ckan-local.key -out ckan-local.crt`
-The `ckan-local.*` files will then need to be moved into the nginx/setup/ directory
-
-## 11. envvars
-
-The ckanext-envvars extension is used in the CKAN Docker base repo to build the base images.
-This extension checks for environmental variables conforming to an expected format and updates the corresponding CKAN config settings with its value.
-
-For the extension to correctly identify which env var keys map to the format used for the config object, env var keys should be formatted in the following way:
-
-All uppercase  
- Replace periods ('.') with two underscores ('**')  
- Keys must begin with 'CKAN' or 'CKANEXT', if they do not you can prepend them with '`CKAN\_**`'
-
-For example:
-
-- `CKAN__PLUGINS="envvars image_view text_view recline_view datastore datapusher"`
-- `CKAN__DATAPUSHER__CALLBACK_URL_BASE=http://ckan:5000`
-- `CKAN___BEAKER__SESSION__SECRET=CHANGE_ME`
-
-These parameters can be added to the `.env` file
-
-For more information please see [ckanext-envvars](https://github.com/okfn/ckanext-envvars)
-
-## 12. CKAN_SITE_URL
-
-For convenience the CKAN_SITE_URL parameter should be set in the .env file. For development it can be set to http://localhost:5000 and non-development set to https://localhost:8443
-
-## 13. Manage new users
-
-1. Create a new user from the Docker host, for example to create a new user called 'admin'
-
-   `docker exec -it <container-id> ckan -c ckan.ini user add admin email=admin@localhost`
-
-   To delete the 'admin' user
-
-   `docker exec -it <container-id> ckan -c ckan.ini user remove admin`
-
-2. Create a new user from within the ckan container. You will need to get a session on the running container
-
-   `ckan -c ckan.ini user add admin email=admin@localhost`
-
-   To delete the 'admin' user
-
-   `ckan -c ckan.ini user remove admin`
-
-## 14. Changing the base image
-
-The base image used in the CKAN Dockerfile and Dockerfile.dev can be changed so a different DockerHub image is used eg: ckan/ckan-base:2.9.9
-could be used instead of ckan/ckan-base:2.10.1
-
-## 15. Replacing DataPusher with XLoader
-
-Check out the wiki page for this: https://github.com/ckan/ckan-docker/wiki/Replacing-DataPusher-with-XLoader
-
-## Copying and License
-
-This material is copyright (c) 2006-2023 Open Knowledge Foundation and contributors.
-
-It is open and licensed under the GNU Affero General Public License (AGPL) v3.0
-whose full text may be found at:
-
-http://www.fsf.org/licensing/licenses/agpl-3.0.html
-
-# Github Pipeline
-
-There are Build and Release pipelines for this repository. See .github/workflows for more details.
-
-## Branches
-
-- dev-data: commit to this branch to build "data-latest" tag images for Data Repository Dev instance.
-- dev-instrument: commit to this branch to build "instrument-latest" tag images for Instrument Repository Dev instance.
-- master: this branch is used for production releases.
-
-# ckanext-oidc-pkce
-
-To clone the ckanext-oidc-pkce submodule, please use below command:
-
-```
-git submodule update --init --recursive
-```
-
-
-# Schema
-This project implements the schema for PID for instrument known as PIDINST. Refer to below links to view the schema:
-
-https://docs.pidinst.org/en/1.0a1/white-paper/metadata-schema.html
-https://github.com/rdawg-pidinst/schema/blob/master/schema.rst
-
-And, below link informs in detail how to map PIDINST schema to DataCite schema:
-https://datacite-metadata-schema.readthedocs.io/en/4.5/mappings/pidinst/
+The inherited CKAN Docker setup is copyright 2006–2023 Open Knowledge Foundation and contributors. It is licensed under the [GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html).

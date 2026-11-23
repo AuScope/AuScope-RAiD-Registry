@@ -1,0 +1,78 @@
+name: auscope-raid-bootstrap
+
+services:
+  ckan:
+    image: auscope-raid-ckan:2.12.1-dev
+    build:
+      context: ckan/raid
+    environment:
+      CKAN__PLUGINS: auscope_core scheming_datasets image_view text_view envvars
+      CKAN__SITE_TITLE: AuScope RAiD Registry
+      CKAN_SITE_ID: auscope-raid
+      CKAN_SITE_URL: http://localhost:${RAID_CKAN_PORT:-5012}
+      CKAN_STORAGE_PATH: /var/lib/ckan
+      CKAN_SQLALCHEMY_URL: postgresql://raid_ckan:${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}@db/raid_ckan
+      CKAN_SOLR_URL: http://solr:8983/solr/ckan
+      CKAN_REDIS_URL: redis://redis:6379/0
+      CKAN_SYSADMIN_NAME: ${RAID_ADMIN_NAME:-raid_admin}
+      CKAN_SYSADMIN_EMAIL: ${RAID_ADMIN_EMAIL:-raid-admin@example.test}
+      CKAN_SYSADMIN_PASSWORD: ${RAID_ADMIN_PASSWORD:?Set RAID_ADMIN_PASSWORD in .env.raid}
+    depends_on:
+      db:
+        condition: service_healthy
+      solr:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${RAID_CKAN_PORT:-5012}:5000"
+    volumes:
+      - ckan_storage:/var/lib/ckan
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/api/3/action/status_show"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  db:
+    image: auscope-raid-postgres:17.10-alpine
+    build:
+      context: postgresql
+      dockerfile: Dockerfile.raid
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${RAID_POSTGRES_PASSWORD:?Set RAID_POSTGRES_PASSWORD in .env.raid}
+      CKAN_DB_USER: raid_ckan
+      CKAN_DB_PASSWORD: ${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}
+      CKAN_DB: raid_ckan
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "raid_ckan"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  solr:
+    image: ckan/ckan-solr:2.12-solr9.9
+    volumes:
+      - solr_data:/var/solr
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8983/solr/ckan/admin/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4.12-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  ckan_storage:
+  pg_data:
+  solr_data:

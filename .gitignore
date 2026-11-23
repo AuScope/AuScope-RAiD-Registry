@@ -21,3 +21,5 @@ __pycache__/
 .ipynb_checkpoints/
 .kiro/
 .tmp_pycache/
+
+.env.raid

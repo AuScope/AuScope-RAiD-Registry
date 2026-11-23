@@ -83,7 +83,7 @@ services:
       test: ["CMD", "redis-cli", "-e", "QUIT"]
 
   minio:
-    image: minio/minio
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z
     container_name: minio
     restart: unless-stopped
     ports:
