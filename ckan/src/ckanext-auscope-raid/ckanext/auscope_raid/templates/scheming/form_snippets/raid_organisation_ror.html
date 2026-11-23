@@ -1,0 +1,14 @@
+{%- set saved_name = field_dict.get('name') or '' -%}
+{%- set name_input = parent ~ '-' ~ subfield_index ~ '-name' -%}
+{%- snippet 'snippets/auscope_core/vocabulary_picker.html',
+    id='field-' ~ name,
+    name=name,
+    label=h.scheming_language_text(field.label),
+    vocabulary='ror',
+    endpoint=h.url_for('auscope_core_vocabulary.vocabulary_search', provider='ror'),
+    initial_values=[{'id': value, 'label': saved_name}] if value else [],
+    output_fields=[{'name': name_input, 'source': 'label', 'initial': field_dict.get('name', '')}],
+    placeholder=_('Search ROR by organisation name or ID'),
+    help_text=_('Type a name or ROR ID, then use the arrow keys and Enter to choose a result.'),
+    errors=h.auscope_composite_error_list(errors, name),
+    required=h.scheming_field_required(field) -%}

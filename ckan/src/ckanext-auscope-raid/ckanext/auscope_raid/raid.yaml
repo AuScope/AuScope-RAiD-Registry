@@ -167,6 +167,50 @@ dataset_fields:
             label: Writing original draft
           - value: https://credit.niso.org/contributor-roles/writing-review-editing/
             label: Writing review editing
+  - field_name: raid_organisations
+    label: Participating organisations
+    row_label: organisation role
+    help_text: Select participating organisations from ROR. Add a separate row for each period in an organisation's role history.
+    preset: composite_repeating
+    subfields:
+      - field_name: id
+        label: Organisation
+        required: true
+        validators: raid_organisation_id
+        form_snippet: raid_organisation_ror.html
+        display_snippet: raid_organisation_ror.html
+      - field_name: name
+        label: Organisation name
+        validators: raid_organisation_name
+        form_snippet: null
+        display_snippet: null
+      - field_name: role
+        label: Organisation role
+        required: true
+        choices:
+          - value: https://vocabulary.raid.org/organisation.role.schema/182
+            label: Lead Research Organisation
+          - value: https://vocabulary.raid.org/organisation.role.schema/183
+            label: Other Research Organisation
+          - value: https://vocabulary.raid.org/organisation.role.schema/184
+            label: Partner Organisation
+          - value: https://vocabulary.raid.org/organisation.role.schema/185
+            label: Contractor
+          - value: https://vocabulary.raid.org/organisation.role.schema/186
+            label: Funder
+          - value: https://vocabulary.raid.org/organisation.role.schema/187
+            label: Facility
+          - value: https://vocabulary.raid.org/organisation.role.schema/188
+            label: Other Organisation
+      - field_name: role_start
+        label: Role start date
+        required: true
+        validators: raid_date
+        form_placeholder: YYYY, YYYY-MM or YYYY-MM-DD
+      - field_name: role_end
+        label: Role end date
+        validators: raid_date
+        form_placeholder: YYYY, YYYY-MM or YYYY-MM-DD
   - field_name: owner_org
     label: Organization
     preset: dataset_organization

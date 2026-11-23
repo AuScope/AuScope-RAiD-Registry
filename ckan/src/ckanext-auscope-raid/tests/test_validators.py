@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from ckan.plugins.toolkit import Invalid
 
@@ -56,3 +58,35 @@ def test_text_limits(validate, size):
     assert validate(" " + "a" * size + " ") == "a" * size
     with pytest.raises(Invalid):
         validate("a" * (size + 1))
+
+
+def test_role_history_allows_lead_handover_between_disjoint_periods():
+    rows = [
+        {"id": "https://ror.org/01nfmeh72", "role": v.LEAD_ORGANISATION,
+         "role_start": "2020", "role_end": "2023-12"},
+        {"id": "https://ror.org/01sf06y89", "role": v.LEAD_ORGANISATION,
+         "role_start": "2024-01"},
+    ]
+    errors = {}
+    v._check_organisations(errors, rows, False, date(2024, 2, 1))
+    assert not errors
+    rows[0]["role_end"] = "2024"
+    v._check_organisations(errors, rows, False, date(2024, 2, 1))
+    assert "periods must not overlap" in str(errors)
+
+
+def test_current_lead_checks_role_periods():
+    rows = [
+        {"id": "https://ror.org/01nfmeh72", "role": v.LEAD_ORGANISATION,
+         "role_start": "2020", "role_end": "2023"},
+    ]
+    errors = {}
+    v._check_organisations(errors, rows, False, date(2024, 2, 1))
+    assert not errors
+    rows.append({
+        "id": "https://ror.org/01sf06y89",
+        "role": "https://vocabulary.raid.org/organisation.role.schema/184",
+        "role_start": "2024",
+    })
+    v._check_organisations(errors, rows, False, date(2024, 2, 1))
+    assert "current Lead Research Organisation" in str(errors)

@@ -13,12 +13,14 @@ docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.
 ## Production-base image
 
 From the application repository root, build with the production runtime base.
-The Dockerfile packages the RAiD source from the application checkout and reads
-the pinned Composite revision from the external Git context. Set that context
-to the location of your Composite Git directory.
+The Dockerfile packages RAiD from the application checkout and Core from the
+external source context. Use a Core checkout that includes the ROR changes.
+Set the Composite context to its Git directory so the build can archive the
+pinned revision. For a reproducible build, record the exact Core source revision.
 
 ```sh
 docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
+  --build-context core_source=../ckanext-auscope-core \
   --build-context composite_git=../ckanext-auscope-composite/.git \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
@@ -60,3 +62,35 @@ For the separate Composite fixture tests, use the
 | RAiD Action API and headless Edge | 7 passed in 7.10 s on the final Compose configuration |
 | Existing Composite fixture and Core smoke tests | 5 passed in 7.95 s |
 | Production-base image from local extension source | Built successfully |
+
+## Phase 3B.1 integration
+
+The isolated RAiD image used CKAN 2.12.1 and Python 3.14.10. The source
+revisions were:
+
+| Component | Source |
+| --- | --- |
+| RAiD application | `261e260176609c4cfb87d7c95ed057243b5949e8` plus the Phase 3B.1 working-tree changes |
+| AuScope Core | `102a5d90781f55d5fed775eddee26cb8a7e43da7` plus the ROR working-tree changes on `feature/0-ror-lookup` |
+| AuScope Composite | `6975c935d0134ca10f05af3fd696f690b045ec0b` |
+| CKAN Scheming | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
+
+The RAiD organisation mapping, role vocabulary snapshot, date rules and
+remaining questions for the deployed ARDC API are in
+[Participating organisations](../ckan/src/ckanext-auscope-raid/README.md#participating-organisations).
+
+| Verification | Final result |
+| --- | --- |
+| Core guarded CKAN suite, including mocked ROR upstream | 243 passed in 31.03 s |
+| Core picker JavaScript | 9 passed |
+| Core Ruff | All checks passed |
+| RAiD validator unit tests | 29 passed in 0.71 s |
+| RAiD Action API and Edge | 16 passed in 15.70 s |
+| Composite guarded Python and CKAN suite | 64 passed in 7.07 s, with 165 dependency deprecation warnings |
+| Standalone Composite Edge suite | 2 passed in 8.05 s |
+| RAiD Composite and Core smoke fixture | 5 passed in 6.24 s |
+
+The new RAiD browser test adds and reindexes organisation rows, chooses a ROR
+result by keyboard, saves through an upstream outage, and clears the field.
+The API tests cover canonicalisation, omission versus explicit clear, role
+history, chronology, validation and access regression checks.

@@ -6,12 +6,18 @@ from datetime import date
 
 import ckan.plugins.toolkit as tk
 from ckanext.auscope_composite.validation import parse_json_or_list
+from ckanext.auscope_core.services.vocabulary.ror import (
+    InvalidVocabularyInput,
+    normalize_ror_id,
+)
 from ckanext.scheming.validation import scheming_validator
 
 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
 EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
-GROUPS = ("raid_titles", "raid_descriptions", "raid_contributors")
+ORGANISATIONS = "raid_organisations"
+LEAD_ORGANISATION = "https://vocabulary.raid.org/organisation.role.schema/182"
+GROUPS = ("raid_titles", "raid_descriptions", "raid_contributors", ORGANISATIONS)
 EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
 DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
 ORCID = re.compile(r"https://orcid\.org/([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])")
@@ -95,6 +101,20 @@ def roles(value):
     if value in (None, ""):
         return []
     return value if isinstance(value, list) else [value]
+
+
+def organisation_id(value):
+    value = _text(value)
+    if not value:
+        return value
+    try:
+        return normalize_ror_id(value)
+    except InvalidVocabularyInput as exc:
+        raise tk.Invalid(tk._("Enter a valid Research Organization Registry (ROR) ID.")) from exc
+
+
+def organisation_name(value):
+    return _text(value, 512)
 
 
 def prepare(key, data, errors, context):
@@ -182,6 +202,46 @@ def _check_access(data, errors, draft):
                 _issue(errors, field, tk._("Required for embargoed access."))
 
 
+def _check_organisations(errors, rows, draft, today):
+    periods = []
+    for number, row in enumerate(rows, 1):
+        start = _date_bounds(row["role_start"])[0]
+        end = _date_bounds(row["role_end"])[1] if row.get("role_end") else date.max
+        if end < start:
+            _issue(errors, ORGANISATIONS, tk._(
+                "Organisation {row}: Role end precedes its start."
+            ).format(row=number))
+            continue
+        periods.append((start, end, number, row["id"], row["role"]))
+
+    latest_end = {}
+    latest_lead_end = date.min
+    has_current_role = has_current_lead = has_lead = False
+    for start, end, number, identifier, role in sorted(periods):
+        lead = role == LEAD_ORGANISATION
+        if identifier in latest_end and start <= latest_end[identifier]:
+            _issue(errors, ORGANISATIONS, tk._(
+                "Organisation {row}: The same ROR ID has a duplicate or overlapping role."
+            ).format(row=number))
+        elif lead and has_lead and start <= latest_lead_end:
+            _issue(errors, ORGANISATIONS, tk._(
+                "Organisation {row}: Lead Research Organisation periods must not overlap."
+            ).format(row=number))
+        latest_end[identifier] = max(end, latest_end.get(identifier, date.min))
+        if lead:
+            has_lead = True
+            latest_lead_end = max(end, latest_lead_end)
+        if start <= today <= end:
+            has_current_role = True
+            has_current_lead = has_current_lead or lead
+
+    if rows and not draft and not errors.get((ORGANISATIONS,)):
+        if has_current_role and not has_current_lead:
+            _issue(errors, ORGANISATIONS, tk._("Select one current Lead Research Organisation."))
+        elif not has_lead:
+            _issue(errors, ORGANISATIONS, tk._("Select a Lead Research Organisation."))
+
+
 @scheming_validator
 def validate_record(_field, schema):
     group_fields = {
@@ -214,6 +274,8 @@ def validate_record(_field, schema):
                 if not draft and not rows:
                     _issue(errors, name, tk._("Add at least one contributor."))
                 _check_contributors(errors, rows, draft)
+            if name == ORGANISATIONS and not errors.get((name,)):
+                _check_organisations(errors, rows, draft, date.today())
         if not draft and _value(data, "raid_descriptions") and not _value(data, "notes"):
             _issue(errors, "notes", tk._("Enter a primary description when adding other descriptions."))
         _check_access(data, errors, draft)

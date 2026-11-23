@@ -9,8 +9,9 @@ for repeating metadata and CKAN Scheming for forms, display and persistence.
 This directory is part of the application repository. The application's
 `docker-compose.raid.yml` builds a wheel from this source. Rebuild the CKAN
 service after changing Python, assets or the schema. See the
-[application README](../../../README.md) for the Compose project and pinned
-Core, Composite and Scheming dependencies.
+[application README](../../../README.md) for the Core source checkout, the
+Compose project, and the pinned Composite and Scheming dependencies. Core
+must include the ROR service and picker described below.
 
 For an existing CKAN 2.12.1 installation with those dependencies, use CKAN's
 Python environment and run `python -m pip install ./ckan/src/ckanext-auscope-raid`
@@ -41,6 +42,7 @@ CKAN Action API data in CKAN's shape.
 | [`description[]`](https://metadata.raid.org/en/latest/core/descriptions.html) | `notes`, `raid_descriptions[]` | Native notes supply the primary description when any description is supplied. Composite stores typed supplementary descriptions. |
 | [`date`](https://metadata.raid.org/en/latest/core/dates.html) | `raid_start_date`, `raid_end_date` | Start is required for an active record. End is optional. Date precision is preserved. |
 | [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per contributor, identified by an ORCID or ISNI URI. Includes one administrative position, optional position dates, leader/contact flags and zero or more official CRediT roles. The identifier scheme is inferred from the URI. |
+| [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
 | [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. |
 | [`identifier`](https://metadata.raid.org/en/latest/core/identifier.html) and [`metadata`](https://metadata.raid.org/en/latest/core/metadata.html) | CKAN `id`, `name`, `owner_org`, and timestamps serve local catalogue operations | RAiD identifiers, registration agency, registered owner/service point, licence and service-managed registration data belong to a future registration workflow. |
 
@@ -51,6 +53,45 @@ Within a contributor row, submit the ORCID or ISNI URL as `id`, the
 administrative position URI as `position`, and the CRediT URIs in `roles`.
 Set `leader` and `contact` to the string `"yes"` when applicable. Omit those
 keys when they do not apply.
+
+### Participating organisations
+
+The local baseline for this block is the published RAiD metadata schema
+**v1.6**. The controlled organisation-role snapshot is the v1.6 list of URI
+values `https://vocabulary.raid.org/organisation.role.schema/182` through
+`/188`, from role scheme `https://vocabulary.raid.org/organisation.role.schema/359`.
+The pinned documentation supplies the term set. A separate deployed vocabulary
+release identifier was unavailable.
+
+| Local row key | RAiD property |
+| --- | --- |
+| `id` | `organisation.id`. Canonical HTTPS ROR URL, with `https://ror.org/` as the implicit identifier `schemaUri`. |
+| `name` | Optional display snapshot. It is local metadata. |
+| `role` | `organisation.role.id`. Stored as a controlled URI with role `schemaUri` implicit in the schema. |
+| `role_start` | Required `organisation.role.startDate`. |
+| `role_end` | Optional `organisation.role.endDate`. |
+
+Use the picker to select an active ROR record. Existing selections render from
+the saved name or ROR URL when lookup is unavailable. The Action API validates
+syntax and the ROR check digits locally, so it can accept a validly formed
+historical ID without a network request. Browser searches use the read-only
+Core endpoint. The CKAN `owner_org` field continues to control catalogue
+ownership and permissions separately from participation.
+
+Each supplied row requires its identifier, explicit role and start date.
+Partial dates retain their precision. Role periods are inclusive. For
+chronology and overlap, partial starts use the earliest possible day and
+partial ends the latest possible day. Roles for one ROR and lead periods across
+all RORs must be disjoint. Active records with current participation require a
+current lead on the server calendar date. Records with only historic or future
+participation require a lead somewhere in the recorded periods. Drafts defer
+lead presence until activation. This local model allows lead handovers without
+overlap and does not assign a lead automatically.
+
+Before export, confirm the deployed ARDC API version and vocabulary revision,
+the wire cardinality of `organisation.role`, support for historical rows,
+partial date handling and boundary rules, and any additional lead or registry
+status checks. These local records have no ARDC registration payload mapping.
 
 ## Validation and publication
 

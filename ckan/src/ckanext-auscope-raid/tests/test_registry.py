@@ -17,6 +17,11 @@ METHODS = "https://vocabulary.raid.org/description.type.schema/8"
 ROLE = "https://credit.niso.org/contributor-roles/investigation/"
 SECOND_ROLE = "https://credit.niso.org/contributor-roles/supervision/"
 ORCID = "https://orcid.org/0000-0002-1825-0097"
+ROR = "https://ror.org/01nfmeh72"
+SECOND_ROR = "https://ror.org/01sf06y89"
+ORG_ROLE = "https://vocabulary.raid.org/organisation.role.schema/"
+LEAD = ORG_ROLE + "182"
+PARTNER = ORG_ROLE + "184"
 
 
 def action(client, name, data=None):
@@ -147,6 +152,59 @@ def test_active_record_validation(clients, record):
         **record, "raid_start_date": "", "raid_contributors": [],
     })
     assert {"raid_start_date", "raid_contributors"} <= invalid.keys()
+
+
+def test_organisation_api_canonicalises_preserves_and_clears(clients, record):
+    admin, anonymous = clients
+    rows = [
+        {"id": "ror.org/01nfmeh72", "name": "Research University", "role": PARTNER,
+         "role_start": "2020", "role_end": "2023-12"},
+        {"id": "01nfmeh72", "role": LEAD, "role_start": "2024-01"},
+        {"id": SECOND_ROR, "role": PARTNER, "role_start": "2024"},
+    ]
+    created = result(admin, "package_create", {**record, "raid_organisations": rows})
+    saved = json.loads(created["raid_organisations"])
+    assert [row["id"] for row in saved] == [ROR, ROR, SECOND_ROR]
+    assert saved[0]["role_end"] == "2023-12" and saved[1]["role_start"] == "2024-01"
+    assert saved[0]["name"] == "Research University"
+    assert created["owner_org"] == record["owner_org"]
+    patched = result(admin, "package_patch", {"id": created["id"], "notes": "Updated"})
+    assert json.loads(patched["raid_organisations"]) == saved
+    assert json.loads(result(anonymous, "package_show", {
+        "id": created["id"],
+    })["raid_organisations"]) == saved
+    cleared = result(admin, "package_patch", {"id": created["id"], "raid_organisations": []})
+    assert not cleared.get("raid_organisations")
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"id": "01nfmeh73"}, "valid Research Organization Registry"),
+    ({"role": "Lead Research Organisation"}, "allowed value"),
+    ({"role_start": ""}, "Role start date"),
+    ({"role_start": "2024-02-30"}, "valid date"),
+    ({"role_end": "2023-12"}, "precedes its start"),
+    ({"role": PARTNER}, "current Lead Research Organisation"),
+])
+def test_organisation_api_validation(clients, record, changes, message):
+    rows = [{"id": ROR, "role": LEAD, "role_start": "2024", **changes}]
+    invalid = errors(clients[0], "package_create", {**record, "raid_organisations": rows})
+    assert message in str(invalid["raid_organisations"])
+
+
+def test_organisation_draft_checks_overlaps_and_activation_checks_lead(clients, record):
+    admin, _ = clients
+    partner = {"id": ROR, "role": PARTNER, "role_start": "2024"}
+    draft = result(admin, "package_create", {
+        **record, "state": "draft", "raid_organisations": [partner],
+    })
+    invalid = errors(admin, "package_patch", {
+        "id": draft["id"], "raid_organisations": [
+            partner, {**partner, "id": "01nfmeh72", "role_start": "2025"},
+        ],
+    })
+    assert "duplicate or overlapping role" in str(invalid["raid_organisations"])
+    invalid = errors(admin, "package_patch", {"id": draft["id"], "state": "active"})
+    assert "current Lead Research Organisation" in str(invalid["raid_organisations"])
 
 
 def test_embargo_is_private_and_open_access_clears_hidden_values(clients, record):
@@ -287,5 +345,87 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert [row["text"] for row in json.loads(shown["raid_titles"])] == ["Browser second title"]
         assert not shown.get("raid_access_statement") and shown["resources"] == []
         assert page_errors == []
+    finally:
+        browser.close()
+
+
+def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    result(admin, "package_create", record)
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL)
+    endpoint = "**/api/auscope-core/v1/vocabularies/ror?*"
+    choices = [
+        {"id": SECOND_ROR, "label": "Partner Institute", "description": "Australia"},
+        {"id": ROR, "label": "Lead University", "description": "Australia"},
+    ]
+    page.route(endpoint, lambda route: route.fulfill(json={
+        "items": [item for item in choices if item["label"].split()[0] in route.request.url],
+    }))
+    page_errors = []
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        edit_url = f'/raid/edit/{record["name"]}'
+        page.goto(edit_url)
+        group = page.locator('[data-module-field-name="raid_organisations"]')
+        rows = group.locator("[data-composite-row]")
+        save = page.locator('.form-actions button[name="save"]').last
+        for index, (item, role) in enumerate(zip(choices, (PARTNER, LEAD))):
+            group.get_by_role("button", name="Add organisation role").press("Enter")
+            row = rows.nth(index)
+            row.locator(".select2-selection").click()
+            search = page.locator(".select2-container--open .select2-search__field")
+            search.fill(item["label"].split()[0])
+            expect(page.locator(".select2-results__option").first).to_contain_text(item["label"])
+            search.press("Enter")
+            expect(row.locator("[data-vocabulary-input]")).to_have_value(item["id"])
+            row.locator('[name$="-role"]').select_option(role)
+            row.locator('[name$="-role_start"]').fill("2024-01")
+
+        rows.first.locator("[data-composite-remove]").click()
+        lead_input = page.locator('[name="raid_organisations-1-id"]')
+        expect(lead_input).to_have_value(ROR)
+        expect(rows.first.locator(".select2-selection")).to_have_attribute(
+            "aria-describedby", "field-raid_organisations-1-id-help field-raid_organisations-1-id-status",
+        )
+        save.click()
+        expect(page.get_by_role("link", name="Lead University")).to_be_visible()
+
+        page.unroute(endpoint)
+        page.route(endpoint, lambda route: route.fulfill(status=503, json={"error": {}}))
+        page.goto(edit_url)
+        picker = rows.first.locator(".select2-selection")
+        expect(picker).to_contain_text("Lead University")
+        picker.click()
+        page.locator(".select2-container--open .select2-search__field").fill("Offline")
+        expect(rows.first.locator("[data-vocabulary-status]")).to_contain_text(
+            "temporarily unavailable"
+        )
+        expect(lead_input).to_have_value(ROR)
+        page.keyboard.press("Escape")
+        save.click()
+        expect(page.get_by_role("link", name="Lead University")).to_be_visible()
+        shown = result(admin, "package_show", {"id": record["name"]})
+        assert json.loads(shown["raid_organisations"])[0]["name"] == "Lead University"
+
+        page.goto(edit_url)
+        rows.first.locator(".select2-selection__clear").click()
+        expect(lead_input).to_have_value("")
+        expect(page.locator('[name="raid_organisations-1-name"]')).to_have_value("")
+        page.keyboard.press("Escape")
+        rows.first.locator("[data-composite-remove]").click()
+        expect(rows).to_have_count(0)
+        save.click()
+        expect(page.get_by_role("link", name="Lead University")).to_have_count(0)
+        shown = result(admin, "package_show", {"id": record["name"]})
+        assert not shown.get("raid_organisations")
+        assert not page_errors
     finally:
         browser.close()

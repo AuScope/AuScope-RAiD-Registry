@@ -7,6 +7,7 @@ services:
       context: ckan
       dockerfile: raid/Dockerfile
       additional_contexts:
+        core_source: ${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}
         composite_git: ${RAID_COMPOSITE_GIT_DIR:-../ckanext-auscope-composite/.git}
     environment:
       CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
