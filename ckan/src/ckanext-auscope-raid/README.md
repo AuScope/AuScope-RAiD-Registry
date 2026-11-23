@@ -43,6 +43,7 @@ CKAN Action API data in CKAN's shape.
 | [`date`](https://metadata.raid.org/en/latest/core/dates.html) | `raid_start_date`, `raid_end_date` | Start is required for an active record. End is optional. Date precision is preserved. |
 | [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per contributor, identified by an ORCID or ISNI URI. Includes one administrative position, optional position dates, leader/contact flags and zero or more official CRediT roles. The identifier scheme is inferred from the URI. |
 | [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
+| [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more relationship categories. |
 | [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. |
 | [`identifier`](https://metadata.raid.org/en/latest/core/identifier.html) and [`metadata`](https://metadata.raid.org/en/latest/core/metadata.html) | CKAN `id`, `name`, `owner_org`, and timestamps serve local catalogue operations | RAiD identifiers, registration agency, registered owner/service point, licence and service-managed registration data belong to a future registration workflow. |
 
@@ -92,6 +93,45 @@ Before export, confirm the deployed ARDC API version and vocabulary revision,
 the wire cardinality of `organisation.role`, support for historical rows,
 partial date handling and boundary rules, and any additional lead or registry
 status checks. These local records have no ARDC registration payload mapping.
+
+### Related objects
+
+This block uses RAiD Metadata Schema **1.0**, section 8, from the `latest`
+documentation reviewed on 24 November 2026. Vocabulary choices come from
+**RAiD-CL v1.7.2**, released on 11 August 2026. The local form offers the four
+schemes listed in ARDC's service guide. ARK and ISBN are published vocabulary
+terms. The RAiD schema appendix lists both as pending service support.
+[Metadata specification](https://metadata.raid.org/en/latest/core/relatedObjects.html)
+[Pinned metadata source](https://github.com/au-research/raid-metadata/blob/f696c2fa53b1c8cfa79966283cb83f2851bd39f4/rtd/docs/source/core/relatedObjects.rst)
+[Versioned vocabulary](https://vocabs.ardc.edu.au/registry/api/resource/downloads/5685/raid-cl-v1_7_2.ttl)
+[ARDC service guide](https://documentation.ardc.edu.au/raid/identifiers-accepted-for-raid-relationships)
+[Schema appendix](https://metadata.raid.org/en/latest/appendix-not-implemented.html)
+
+| Local row key | RAiD property | Values |
+| --- | --- | --- |
+| `id` | `relatedObject.id` | Full HTTPS resolver URL or Wayback snapshot URL. |
+| `scheme` | `relatedObject.schemaUri` | `https://doi.org/`, `https://hdl.handle.net/`, `https://scicrunch.org/resolver/` or `https://web.archive.org/`. |
+| `type` | `relatedObject.type.id` | One of the 28 RAiD type URIs. The type `schemaUri` is implicit and fixed at `https://vocabulary.raid.org/relatedObject.type.schema/329`. |
+| `categories` | `relatedObject.category[].id` | A list of distinct category URIs with prefix `https://vocabulary.raid.org/relatedObject.category.id/`. Input is `191`, Output is `190`, and Internal Process Document is `192`. Each category `schemaUri` is implicit and fixed at `https://vocabulary.raid.org/relatedObject.category.schemaUri/386`. |
+
+The server checks the format against the selected scheme, including numeric
+Handle prefixes, namespaced RRIDs and a 14-digit Wayback timestamp followed by
+the original absolute HTTP or HTTPS URL. The DOI scheme also accepts
+`https://dx.doi.org/` links. Each populated row needs all four fields, including
+one to three categories. Use a single row for each identifier and select all
+applicable categories. DOI duplicate checks compare both resolver aliases and
+ignore DOI name case. DOI and Handle duplicate checks also compare decoded
+identifier names. Local validation checks syntax. Resolver availability,
+identifier existence, and whether a Wayback capture exists remain service-side
+checks.
+
+The CKAN Action API accepts a list of row objects or a JSON string containing
+that list. It returns the group as a JSON string when populated. Use
+`package_patch` without the field to retain it, or send
+`"raid_related_objects": []` to clear it. With `package_update`, send the full
+record including the related objects to retain them. The related object form
+uses Composite to add, edit, and remove rows. Removing the last row and saving
+clears the group. CKAN file and link resources are managed independently.
 
 ## Validation and publication
 

@@ -22,6 +22,15 @@ SECOND_ROR = "https://ror.org/01sf06y89"
 ORG_ROLE = "https://vocabulary.raid.org/organisation.role.schema/"
 LEAD = ORG_ROLE + "182"
 PARTNER = ORG_ROLE + "184"
+RELATED_OBJECTS = "raid_related_objects"
+DOI = "https://doi.org/"
+HANDLE = "https://hdl.handle.net/"
+RRID = "https://scicrunch.org/resolver/"
+ARCHIVE = "https://web.archive.org/"
+DATASET = "https://vocabulary.raid.org/relatedObject.type.schema/269"
+INPUT = "https://vocabulary.raid.org/relatedObject.category.id/191"
+OUTPUT = "https://vocabulary.raid.org/relatedObject.category.id/190"
+PROCESS = "https://vocabulary.raid.org/relatedObject.category.id/192"
 
 
 def action(client, name, data=None):
@@ -207,6 +216,77 @@ def test_organisation_draft_checks_overlaps_and_activation_checks_lead(clients, 
     assert "current Lead Research Organisation" in str(invalid["raid_organisations"])
 
 
+@pytest.fixture
+def related_objects():
+    return [
+        {"id": DOI + "10.1000/Example", "scheme": DOI, "type": DATASET,
+         "categories": [INPUT, OUTPUT]},
+        {"id": HANDLE + "10794/12345", "scheme": HANDLE, "type": DATASET,
+         "categories": [INPUT]},
+        {"id": RRID + "RRID:IMSR_JAX:000664", "scheme": RRID, "type": DATASET,
+         "categories": [INPUT]},
+        {"id": ARCHIVE + "web/20260219073130/https://example.org/?a=1", "scheme": ARCHIVE,
+         "type": DATASET, "categories": [PROCESS]},
+    ]
+
+
+def test_related_objects_api_round_trip_update_and_clear(clients, record, related_objects):
+    admin, anonymous = clients
+    created = result(admin, "package_create", {
+        **record,
+        "raid_organisations": [{"id": ROR, "role": LEAD, "role_start": "2024"}],
+        RELATED_OBJECTS: related_objects,
+    })
+    query = {"id": created["id"]}
+    assert json.loads(result(anonymous, "package_show", query)[RELATED_OBJECTS]) == related_objects
+    patched = result(admin, "package_patch", {**query, "notes": "Updated notes"})
+    assert json.loads(patched[RELATED_OBJECTS]) == related_objects
+
+    edited = [dict(related_objects[-1], categories=[INPUT, OUTPUT, PROCESS])]
+    updated = result(admin, "package_update", {
+        **patched, RELATED_OBJECTS: json.dumps(edited),
+    })
+    assert json.loads(updated[RELATED_OBJECTS]) == edited
+    assert updated["notes"] == "Updated notes"
+    for field in ("raid_organisations", "raid_contributors", "raid_titles", "raid_start_date",
+                  "raid_end_date", "raid_access_type", "private"):
+        assert updated[field] == created[field]
+    assert updated["resources"] == []
+
+    cleared = result(admin, "package_patch", {**query, RELATED_OBJECTS: []})
+    assert not cleared.get(RELATED_OBJECTS)
+    assert not result(anonymous, "package_show", query).get(RELATED_OBJECTS)
+
+
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"id": ""}, "Required"),
+    ({"scheme": ""}, "Required"),
+    ({"type": ""}, "Required"),
+    ({"categories": []}, "Select at least one category"),
+    ({"categories": [INPUT, INPUT]}, "Select each category once"),
+    ({"categories": ["Input"]}, "Select allowed categories"),
+    ({"type": "Dataset"}, "Select an allowed value"),
+    ({"scheme": "https://arks.org/"}, "Select an allowed value"),
+    ({"scheme": "https://www.isbn-international.org/"}, "Select an allowed value"),
+    ({"id": HANDLE + "10794/12345"}, "must match the selected scheme"),
+    ({"id": "https://example.org/10.1000/example"}, "Enter a valid HTTPS"),
+])
+def test_related_objects_api_rejects_invalid_rows(clients, record, related_objects, changes, message):
+    invalid = errors(clients[0], "package_create", {
+        **record, "state": "draft", RELATED_OBJECTS: [dict(related_objects[0], **changes)],
+    })
+    assert message in str(invalid[RELATED_OBJECTS])
+
+
+def test_related_objects_api_rejects_duplicate_identifier(clients, record, related_objects):
+    first = related_objects[0]
+    duplicate = dict(first, id="https://dx.doi.org/10.1000/%65xample", categories=[PROCESS])
+    invalid = errors(clients[0], "package_create", {
+        **record, RELATED_OBJECTS: [first, duplicate],
+    })
+    assert "Related object 2: Identifier is already listed" in str(invalid[RELATED_OBJECTS])
+
+
 def test_embargo_is_private_and_open_access_clears_hidden_values(clients, record):
     admin, anonymous = clients
     embargoed = {**record, "raid_access_type": EMBARGOED}
@@ -324,6 +404,18 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             text.fill(label)
             page.locator(f'[name="raid_titles-{index}-type"]').select_option(SHORT)
 
+        objects = page.locator('[data-module-field-name="raid_related_objects"]')
+        for index, (identifier, scheme) in enumerate(
+            ((DOI + "10.1000/browser", DOI), (HANDLE + "10794/browser", HANDLE)), 1
+        ):
+            objects.get_by_role("button", name="Add related object").press("Enter")
+            row = objects.locator("[data-composite-row]").nth(index - 1)
+            row.get_by_label("Persistent identifier URL").fill(identifier)
+            row.get_by_label("Identifier scheme").select_option(scheme)
+            row.get_by_label("Resource type").select_option(label="Dataset")
+        objects.locator("[data-composite-row]").first.get_by_label("Input", exact=True).check()
+        objects.locator("[data-composite-row]").first.get_by_label("Output", exact=True).check()
+
         expect(expiry).to_be_hidden()
         access.select_option(EMBARGOED)
         expect(expiry).to_be_visible()
@@ -333,8 +425,13 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(expiry).to_be_disabled()
         page.locator("#field-private").select_option("False")
         page.get_by_role("button", name="Create research activity").click()
+        expect(objects.get_by_text("Categories 2: Required", exact=True)).to_be_visible()
+        objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
+        page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name=ORCID)).to_be_visible()
+        expect(page.get_by_role("link", name=DOI + "10.1000/browser")).to_be_visible()
+        expect(page.get_by_text("Input, Output", exact=True)).to_be_visible()
 
         page.goto(f'/raid/edit/{record["name"]}')
         titles.locator("[data-composite-remove]").first.click()
@@ -343,7 +440,29 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         shown = result(clients[0], "package_show", {"id": record["name"]})
         assert [row["text"] for row in json.loads(shown["raid_titles"])] == ["Browser second title"]
+        assert [row["categories"] for row in json.loads(shown[RELATED_OBJECTS])] == [
+            [INPUT, OUTPUT], [PROCESS],
+        ]
         assert not shown.get("raid_access_statement") and shown["resources"] == []
+
+        page.goto(f'/raid/edit/{record["name"]}')
+        objects.locator("[data-composite-remove]").first.click()
+        remaining = objects.locator("[data-composite-row]")
+        expect(remaining.get_by_label("Persistent identifier URL")).to_have_attribute(
+            "name", "raid_related_objects-1-id",
+        )
+        remaining.get_by_label("Resource type").select_option(label="Software")
+        page.locator('.form-actions button[name="save"]').last.click()
+        expect(page.get_by_text("Software", exact=True)).to_be_visible()
+        shown = result(clients[0], "package_show", {"id": record["name"]})
+        assert [row["id"] for row in json.loads(shown[RELATED_OBJECTS])] == [HANDLE + "10794/browser"]
+
+        page.goto(f'/raid/edit/{record["name"]}')
+        objects.locator("[data-composite-remove]").click()
+        page.locator('.form-actions button[name="save"]').last.click()
+        expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
+        shown = result(clients[0], "package_show", {"id": record["name"]})
+        assert not shown.get(RELATED_OBJECTS)
         assert page_errors == []
     finally:
         browser.close()

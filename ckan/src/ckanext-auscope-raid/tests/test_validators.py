@@ -90,3 +90,33 @@ def test_current_lead_checks_role_periods():
     })
     v._check_organisations(errors, rows, False, date(2024, 2, 1))
     assert "current Lead Research Organisation" in str(errors)
+
+
+@pytest.mark.parametrize("identifier", [
+    "https://doi.org/10.1000/Example(1)%23",
+    "https://dx.doi.org/10.1000.1/Example/2",
+    "https://hdl.handle.net/20.500.12345/abc123",
+    "https://scicrunch.org/resolver/RRID:AB_2298772",
+    "https://scicrunch.org/resolver/RRID:IMSR_JAX:000664",
+    "https://web.archive.org/web/20240229120000/http://example.org/docs?a=1&b=2",
+])
+def test_related_object_identifier_preserves_resolver_path(identifier):
+    assert v.related_object_id(f"  {identifier}  ") == identifier
+
+
+@pytest.mark.parametrize("identifier", [
+    None, 10, " ", "10.1000/example", "http://doi.org/10.1000/example",
+    "https://doi.org.evil.test/10.1000/example",
+    "https://doi.org/10.1000/", "https://doi.org/10.1000/a b",
+    "https://doi.org/10.1000/a%z1", "https://doi.org/10.1000/a?b",
+    "https://hdl.handle.net/prefix/example", "https://hdl.handle.net/10794",
+    "https://scicrunch.org/resolver/RRID:AB_",
+    "https://web.archive.org/web/20230229120000/https://example.org",
+    "https://web.archive.org/web/202402291200/https://example.org",
+    "https://web.archive.org/web/20240229120000/example.org",
+    "https://web.archive.org/web/20240229120000/https://",
+    "https://web.archive.org/web/20240229120000/https://example.org:99999/",
+])
+def test_invalid_related_object_identifier(identifier):
+    with pytest.raises(Invalid):
+        v.related_object_id(identifier)

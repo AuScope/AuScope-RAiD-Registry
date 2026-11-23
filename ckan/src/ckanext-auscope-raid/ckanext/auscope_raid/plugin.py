@@ -27,9 +27,11 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_date": validators.activity_date,
             "raid_embargo_date": validators.embargo_date,
             "raid_contributor_id": validators.contributor_id,
-            "raid_roles": validators.roles,
+            "raid_roles": validators.choice_list,
+            "raid_choice_list": validators.choice_list,
             "raid_organisation_id": validators.organisation_id,
             "raid_organisation_name": validators.organisation_name,
+            "raid_related_object_id": validators.related_object_id,
         }
 
 
