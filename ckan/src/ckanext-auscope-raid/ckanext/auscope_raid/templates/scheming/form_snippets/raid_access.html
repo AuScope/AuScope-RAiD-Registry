@@ -1,0 +1,15 @@
+{% import 'macros/form.html' as form %}
+{% asset 'auscope_raid/access' %}
+
+<div data-module="raid-access" data-module-embargo-value="{{ field.choices[1].value }}">
+  {% snippet 'scheming/form_snippets/select.html', field=field, data=data, errors=errors %}
+  <div data-raid-embargo>
+    {{ form.input('raid_embargo_expiry', id='field-raid_embargo_expiry', type='date',
+        label=_('Embargo expiry'), value=data.get('raid_embargo_expiry', ''),
+        error=errors.get('raid_embargo_expiry'), is_required=true) }}
+    {{ form.textarea('raid_access_statement', id='field-raid_access_statement',
+        label=_('Embargo statement'), value=data.get('raid_access_statement', ''),
+        error=errors.get('raid_access_statement'), is_required=true,
+        attrs={'maxlength': 1000}) }}
+  </div>
+</div>

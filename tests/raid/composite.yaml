@@ -1,0 +1,62 @@
+scheming_version: 2
+dataset_type: raid-composite-test
+about: Generic RAiD integration test fixture
+about_url: https://github.com/AuScope/AuScope-RAiD-Registry
+dataset_fields:
+  - field_name: title
+    label: Title
+    preset: title
+    required: true
+  - field_name: name
+    label: URL
+    preset: dataset_slug
+  - field_name: notes
+    label: Description
+    form_snippet: markdown.html
+  - field_name: owner_org
+    label: Organization
+    preset: dataset_organization
+  - field_name: test_labels
+    label: Labels
+    row_label: Label
+    preset: composite_repeating
+    required: true
+    subfields:
+      - field_name: text
+        label: Label text
+        required: true
+        validators: strip_value
+  - field_name: test_links
+    label: Reference links
+    row_label: Reference link
+    preset: composite_repeating
+    form_blanks: 0
+    subfields:
+      - field_name: label
+        label: Link label
+        required: true
+        validators: strip_value
+      - field_name: kind
+        label: Link kind
+        choices:
+          - value: external
+            label: External
+          - value: local
+            label: Local
+      - field_name: address
+        label: Reference URL
+        form_input_type: url
+        display_snippet: URL
+        validators: ignore_missing url_validator
+        show_if:
+          field: kind
+          value: external
+    composite_rules:
+      - when_equals:
+          field: kind
+          value: external
+        require: [address]
+resource_fields:
+  - field_name: url
+    label: URL
+    preset: resource_url_upload

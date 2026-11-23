@@ -1,0 +1,11 @@
+**
+!raid/requirements.txt
+!raid/disable_debug.py
+!src/ckanext-auscope-raid/**
+src/ckanext-auscope-raid/.git
+src/ckanext-auscope-raid/.venv
+src/ckanext-auscope-raid/.pytest_cache
+src/ckanext-auscope-raid/**/__pycache__
+src/ckanext-auscope-raid/**/*.egg-info
+src/ckanext-auscope-raid/build
+src/ckanext-auscope-raid/dist

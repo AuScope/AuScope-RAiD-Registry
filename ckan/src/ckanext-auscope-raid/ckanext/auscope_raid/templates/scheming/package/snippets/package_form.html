@@ -1,0 +1,21 @@
+{% ckan_extends %}
+
+{% block stages %}
+  {% if dataset_type != 'raid' or h.raid_requires_resources() %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{% block disclaimer %}
+  {% if dataset_type != 'raid' %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{% block save_button_text %}
+  {% if dataset_type == 'raid' and form_style != 'edit' and not h.raid_requires_resources() %}
+    {{ _('Create research activity') }}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

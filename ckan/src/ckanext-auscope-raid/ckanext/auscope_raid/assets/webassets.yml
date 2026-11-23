@@ -1,0 +1,7 @@
+access:
+  contents:
+    - raid-access.js
+  output: auscope_raid/%(version)s-raid-access.js
+  extra:
+    preload:
+      - base/main

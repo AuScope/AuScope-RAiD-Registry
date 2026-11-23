@@ -1,0 +1,207 @@
+scheming_version: 2
+dataset_type: raid
+about: AuScope research activity metadata for local RAiD records
+about_url: https://metadata.raid.org/en/latest/
+draft_fields_required: false
+before_validators: raid_prepare
+after_validators: raid_validate_record
+
+dataset_fields:
+  - field_name: title
+    label: Primary title
+    preset: title
+    required: true
+    validators: raid_title not_empty
+  - field_name: name
+    label: URL
+    preset: dataset_slug
+  - field_name: raid_title_start
+    label: Primary title start date
+    validators: raid_date ignore_empty
+    help_text: YYYY, YYYY-MM or YYYY-MM-DD. If omitted, a future registration can apply its title start date default.
+  - field_name: raid_titles
+    label: Other titles
+    row_label: Title
+    preset: composite_repeating
+    form_blanks: 0
+    subfields:
+      - field_name: text
+        label: Title text
+        required: true
+        validators: raid_title
+      - field_name: type
+        label: Title type
+        required: true
+        choices:
+          - value: https://vocabulary.raid.org/title.type.schema/157
+            label: Short
+          - value: https://vocabulary.raid.org/title.type.schema/156
+            label: Acronym
+          - value: https://vocabulary.raid.org/title.type.schema/4
+            label: Alternative
+      - field_name: start
+        label: Title start date
+        validators: raid_date
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+      - field_name: end
+        label: Title end date
+        validators: raid_date
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+  - field_name: notes
+    label: Primary description
+    form_snippet: markdown.html
+    validators: raid_description
+  - field_name: raid_descriptions
+    label: Other descriptions
+    row_label: Description
+    preset: composite_repeating
+    form_blanks: 0
+    subfields:
+      - field_name: text
+        label: Description text
+        required: true
+        validators: raid_description
+        form_input_type: textarea
+      - field_name: type
+        label: Description type
+        required: true
+        choices:
+          - value: https://vocabulary.raid.org/description.type.schema/319
+            label: Alternative
+          - value: https://vocabulary.raid.org/description.type.schema/3
+            label: Brief
+          - value: https://vocabulary.raid.org/description.type.schema/9
+            label: Significance statement
+          - value: https://vocabulary.raid.org/description.type.schema/8
+            label: Methods
+          - value: https://vocabulary.raid.org/description.type.schema/7
+            label: Objectives
+          - value: https://vocabulary.raid.org/description.type.schema/392
+            label: Acknowledgements
+          - value: https://vocabulary.raid.org/description.type.schema/6
+            label: Other
+  - field_name: raid_start_date
+    label: Research activity start date
+    required: true
+    validators: raid_date
+    help_text: YYYY, YYYY-MM or YYYY-MM-DD
+  - field_name: raid_end_date
+    label: Research activity end date
+    validators: raid_date ignore_empty
+    help_text: YYYY, YYYY-MM or YYYY-MM-DD
+  - field_name: raid_contributors
+    label: Contributors
+    row_label: Contributor
+    preset: composite_repeating
+    form_blanks: 0
+    help_text: Flag at least one contributor as project leader and one as project contact. The same person may be both.
+    subfields:
+      - field_name: id
+        label: ORCID or ISNI URL
+        required: true
+        form_input_type: url
+        display_snippet: URL
+        validators: raid_contributor_id
+      - field_name: position
+        label: Project position
+        required: true
+        choices:
+          - value: https://vocabulary.raid.org/contributor.position.schema/307
+            label: Principal or Chief Investigator
+          - value: https://vocabulary.raid.org/contributor.position.schema/308
+            label: Co-investigator or Collaborator
+          - value: https://vocabulary.raid.org/contributor.position.schema/309
+            label: Partner Investigator
+          - value: https://vocabulary.raid.org/contributor.position.schema/310
+            label: Consultant
+          - value: https://vocabulary.raid.org/contributor.position.schema/311
+            label: Other Participant
+      - field_name: position_start
+        label: Position start date
+        validators: raid_date
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+      - field_name: position_end
+        label: Position end date
+        validators: raid_date
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+      - field_name: leader
+        label: Project leader
+        choices:
+          - value: 'yes'
+            label: 'Yes'
+      - field_name: contact
+        label: Project contact
+        choices:
+          - value: 'yes'
+            label: 'Yes'
+      - field_name: roles
+        label: CRediT roles
+        preset: multiple_checkbox
+        validators: raid_roles
+        choices:
+          - value: https://credit.niso.org/contributor-roles/conceptualization/
+            label: Conceptualization
+          - value: https://credit.niso.org/contributor-roles/data-curation/
+            label: Data curation
+          - value: https://credit.niso.org/contributor-roles/formal-analysis/
+            label: Formal analysis
+          - value: https://credit.niso.org/contributor-roles/funding-acquisition/
+            label: Funding acquisition
+          - value: https://credit.niso.org/contributor-roles/investigation/
+            label: Investigation
+          - value: https://credit.niso.org/contributor-roles/methodology/
+            label: Methodology
+          - value: https://credit.niso.org/contributor-roles/project-administration/
+            label: Project administration
+          - value: https://credit.niso.org/contributor-roles/resources/
+            label: Resources
+          - value: https://credit.niso.org/contributor-roles/software/
+            label: Software
+          - value: https://credit.niso.org/contributor-roles/supervision/
+            label: Supervision
+          - value: https://credit.niso.org/contributor-roles/validation/
+            label: Validation
+          - value: https://credit.niso.org/contributor-roles/visualization/
+            label: Visualization
+          - value: https://credit.niso.org/contributor-roles/writing-original-draft/
+            label: Writing original draft
+          - value: https://credit.niso.org/contributor-roles/writing-review-editing/
+            label: Writing review editing
+  - field_name: owner_org
+    label: Organization
+    preset: dataset_organization
+  - field_name: private
+    label: Visibility
+    validators: ignore_missing boolean_validator datasets_with_no_organization_cannot_be_private
+    form_snippet: null
+    display_snippet: null
+  - field_name: raid_access_type
+    label: RAiD access
+    preset: select
+    required: true
+    default: https://vocabularies.coar-repositories.org/access_rights/c_abf2/
+    form_snippet: raid_access.html
+    help_text: Embargoed records require Private visibility in the organization settings above.
+    choices:
+      - value: https://vocabularies.coar-repositories.org/access_rights/c_abf2/
+        label: Open access
+      - value: https://vocabularies.coar-repositories.org/access_rights/c_f1cf/
+        label: Embargoed access
+  - field_name: raid_embargo_expiry
+    label: Embargo expiry
+    form_snippet: null
+    validators: raid_embargo_date ignore_empty
+  - field_name: raid_access_statement
+    label: Embargo statement
+    form_snippet: null
+    validators: raid_description ignore_empty
+
+resource_fields:
+  - field_name: url
+    label: URL
+    preset: resource_url_upload
+  - field_name: name
+    label: Name
+  - field_name: description
+    label: Description
+    form_snippet: markdown.html

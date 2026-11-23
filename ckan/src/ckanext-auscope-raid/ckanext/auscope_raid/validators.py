@@ -1,0 +1,221 @@
+"""Local RAiD metadata rules applied by Scheming on create and update."""
+
+import calendar
+import re
+from datetime import date
+
+import ckan.plugins.toolkit as tk
+from ckanext.auscope_composite.validation import parse_json_or_list
+from ckanext.scheming.validation import scheming_validator
+
+
+OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
+EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
+GROUPS = ("raid_titles", "raid_descriptions", "raid_contributors")
+EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
+DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
+ORCID = re.compile(r"https://orcid\.org/([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])")
+ISNI = re.compile(r"https://isni\.org/isni/([0-9]{15}[0-9X])")
+
+
+def _text(value, limit=None):
+    if value is None or value is tk.missing:
+        return ""
+    if not isinstance(value, str):
+        raise tk.Invalid(tk._("Enter text."))
+    value = value.strip()
+    if limit and len(value) > limit:
+        raise tk.Invalid(tk._("Use at most {limit} characters.").format(limit=limit))
+    return value
+
+
+def title(value):
+    return _text(value, 100)
+
+
+def description(value):
+    return _text(value, 1000)
+
+
+def _date_bounds(value):
+    match = DATE_PATTERN.fullmatch(value)
+    if not match:
+        raise ValueError(value)
+    year, month, day = (int(part) if part else None for part in match.groups())
+    first = date(year, month if month is not None else 1, day if day is not None else 1)
+    last_month = month if month is not None else 12
+    last = date(
+        year,
+        last_month,
+        day if day is not None else calendar.monthrange(year, last_month)[1],
+    )
+    return first, last
+
+
+def activity_date(value):
+    value = _text(value)
+    if value:
+        try:
+            _date_bounds(value)
+        except ValueError as exc:
+            raise tk.Invalid(tk._("Enter a valid date as YYYY, YYYY-MM or YYYY-MM-DD.")) from exc
+    return value
+
+
+def embargo_date(value):
+    value = _text(value)
+    if value:
+        try:
+            date.fromisoformat(value)
+            if not DATE_PATTERN.fullmatch(value) or len(value) != 10:
+                raise ValueError(value)
+        except ValueError as exc:
+            raise tk.Invalid(tk._("Enter a valid embargo expiry as YYYY-MM-DD.")) from exc
+    return value
+
+
+def contributor_id(value):
+    value = _text(value)
+    if not value:
+        return value
+    match = ORCID.fullmatch(value) or ISNI.fullmatch(value)
+    if not match:
+        raise tk.Invalid(tk._("Enter an HTTPS ORCID or ISNI identifier URL."))
+    digits = match[1].replace("-", "")
+    total = 0
+    for digit in digits[:-1]:
+        total = (total + int(digit)) * 2
+    check = (12 - total % 11) % 11
+    if digits[-1] != ("X" if check == 10 else str(check)):
+        raise tk.Invalid(tk._("The contributor identifier check digit is invalid."))
+    return value
+
+
+def roles(value):
+    if value in (None, ""):
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def prepare(key, data, errors, context):
+    tk.get_validator("duplicate_extras_key")(key, data, errors, context)
+    for extra_key, value in data.items():
+        if extra_key[0] == "extras" and extra_key[-1] == "key" and str(value).startswith("raid_"):
+            _issue(errors, "extras_validation", tk._("Supply RAiD metadata as named fields."))
+            break
+    access_key = ("raid_access_type",)
+    if data.get(access_key) in (None, "", tk.missing):
+        data[access_key] = OPEN
+    if data[access_key] == OPEN:
+        for field in EMBARGO_FIELDS:
+            data[(field,)] = ""
+
+
+def _value(data, name):
+    value = data.get((name,), tk.missing)
+    return "" if value is tk.missing or value is None else value
+
+
+def _issue(errors, field, message):
+    errors.setdefault((field,), []).append(message)
+
+
+def _check_order(errors, field, start, end, message):
+    if start and end and _date_bounds(end)[1] < _date_bounds(start)[0]:
+        _issue(errors, field, message)
+
+
+def _check_group_choices(errors, field, rows, subfields):
+    for number, row in enumerate(rows, 1):
+        for subfield in subfields:
+            choices = subfield.get("choices")
+            if not choices:
+                continue
+            name = subfield["field_name"]
+            value = row.get(name)
+            allowed = [choice["value"] for choice in choices]
+            if subfield.get("preset") == "multiple_checkbox":
+                if value is None or value == "":
+                    continue
+                values = value if isinstance(value, list) else [value]
+                if any(item not in allowed for item in values):
+                    _issue(errors, field, tk._("{label} {row}: Use CRediT roles.").format(
+                        label=subfield["label"], row=number
+                    ))
+                elif len(set(values)) != len(values):
+                    _issue(errors, field, tk._("{label} {row}: Select each role once.").format(
+                        label=subfield["label"], row=number
+                    ))
+            elif value not in (None, "") and value not in allowed:
+                _issue(errors, field, tk._("{label} {row}: Select an allowed value.").format(
+                    label=subfield["label"], row=number
+                ))
+
+
+def _check_contributors(errors, rows, draft):
+    field = "raid_contributors"
+    identifiers = set()
+    for number, row in enumerate(rows, 1):
+        identifier = row["id"]
+        if identifier in identifiers:
+            _issue(errors, field, tk._("Contributor {row}: Identifier is already listed.").format(
+                row=number
+            ))
+        identifiers.add(identifier)
+        _check_order(errors, field, row["position_start"], row["position_end"],
+                     tk._("Contributor {row}: Position end precedes its start.").format(row=number))
+    if not draft and rows:
+        if not any(row.get("leader") == "yes" for row in rows):
+            _issue(errors, field, tk._("Flag at least one contributor as project leader."))
+        if not any(row.get("contact") == "yes" for row in rows):
+            _issue(errors, field, tk._("Flag at least one contributor as project contact."))
+
+
+def _check_access(data, errors, draft):
+    if _value(data, "raid_access_type") != EMBARGOED:
+        return
+    if not _value(data, "private"):
+        _issue(errors, "private", tk._("Embargoed records must have Private visibility."))
+    if not draft:
+        for field in EMBARGO_FIELDS:
+            if not _value(data, field) and not errors.get((field,)):
+                _issue(errors, field, tk._("Required for embargoed access."))
+
+
+@scheming_validator
+def validate_record(_field, schema):
+    group_fields = {
+        field["field_name"]: field["subfields"]
+        for field in schema["dataset_fields"] if field["field_name"] in GROUPS
+    }
+
+    def validate(key, data, errors, context):
+        draft = _value(data, "state") == "draft" and (
+            not context.get("save") or tk.config["ckan.dataset.create_on_ui_requires_resources"]
+        )
+        if not draft and not _value(data, "raid_start_date") and not errors.get(("raid_start_date",)):
+            _issue(errors, "raid_start_date", tk._("Enter the research activity start date."))
+        if not errors.get(("raid_start_date",)) and not errors.get(("raid_end_date",)):
+            _check_order(errors, "raid_end_date", _value(data, "raid_start_date"),
+                         _value(data, "raid_end_date"), tk._("End date precedes start date."))
+        for name, subfields in group_fields.items():
+            if errors.get((name,)):
+                continue
+            rows, issues = parse_json_or_list(_value(data, name))
+            if issues:
+                continue  # Composite owns structural errors.
+            _check_group_choices(errors, name, rows, subfields)
+            if name == "raid_titles":
+                for number, row in enumerate(rows, 1):
+                    _check_order(errors, name, row["start"], row["end"], tk._(
+                        "Title {row}: End date precedes start date."
+                    ).format(row=number))
+            if name == "raid_contributors":
+                if not draft and not rows:
+                    _issue(errors, name, tk._("Add at least one contributor."))
+                _check_contributors(errors, rows, draft)
+        if not draft and _value(data, "raid_descriptions") and not _value(data, "notes"):
+            _issue(errors, "notes", tk._("Enter a primary description when adding other descriptions."))
+        _check_access(data, errors, draft)
+
+    return validate

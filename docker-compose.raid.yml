@@ -4,9 +4,12 @@ services:
   ckan:
     image: auscope-raid-ckan:2.12.1-dev
     build:
-      context: ckan/raid
+      context: ckan
+      dockerfile: raid/Dockerfile
+      additional_contexts:
+        composite_git: ${RAID_COMPOSITE_GIT_DIR:-../ckanext-auscope-composite/.git}
     environment:
-      CKAN__PLUGINS: auscope_core scheming_datasets image_view text_view envvars
+      CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
       CKAN__SITE_TITLE: AuScope RAiD Registry
       CKAN_SITE_ID: auscope-raid
       CKAN_SITE_URL: http://localhost:${RAID_CKAN_PORT:-5012}
