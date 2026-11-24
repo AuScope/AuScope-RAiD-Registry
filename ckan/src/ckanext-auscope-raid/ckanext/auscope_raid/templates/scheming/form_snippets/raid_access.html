@@ -11,5 +11,8 @@
         label=_('Embargo statement'), value=data.get('raid_access_statement', ''),
         error=errors.get('raid_access_statement'), is_required=true,
         attrs={'maxlength': 1000}) }}
+    {{ form.input('raid_access_statement_language', id='field-raid_access_statement_language',
+        label=_('Embargo statement language'), value=data.get('raid_access_statement_language', ''),
+        placeholder=_('ISO 639-3 code, for example fra'), error=errors.get('raid_access_statement_language')) }}
   </div>
 </div>

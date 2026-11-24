@@ -13,6 +13,7 @@ OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
 EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
 POSITION = "https://vocabulary.raid.org/contributor.position.schema/307"
 SHORT = "https://vocabulary.raid.org/title.type.schema/157"
+PRIMARY = "https://vocabulary.raid.org/title.type.schema/5"
 METHODS = "https://vocabulary.raid.org/description.type.schema/8"
 ROLE = "https://credit.niso.org/contributor-roles/investigation/"
 SECOND_ROLE = "https://credit.niso.org/contributor-roles/supervision/"
@@ -163,6 +164,88 @@ def test_active_record_validation(clients, record):
     assert {"raid_start_date", "raid_contributors"} <= invalid.keys()
 
 
+def test_title_history_and_language_round_trip(clients, record):
+    admin, anonymous = clients
+    created = result(admin, "package_create", {
+        **record, "raid_title_start": "2023", "raid_title_language": " FRA ",
+        "raid_description_language": "fra",
+        "raid_descriptions": [{**record["raid_descriptions"][0], "language": "deu"}],
+    })
+    record_id = {"id": created["id"]}
+    assert created["raid_title_language"] == "fra"
+    assert created["raid_description_language"] == "fra"
+    assert json.loads(created["raid_descriptions"])[0]["language"] == "deu"
+    short_title = json.loads(created["raid_titles"])[0]
+    assert not short_title.get("language")
+    previous = {
+        "text": created["title"], "type": PRIMARY, "start": "2023",
+        "end": "2024-01", "language": created["raid_title_language"],
+    }
+    new_title = "Quartz biogeochemistry survey"
+    edited = result(admin, "package_patch", {
+        **record_id, "title": new_title, "raid_title_start": "2024-02", "raid_title_language": "deu",
+        "raid_titles": [previous, short_title],
+    })
+    assert edited["title"] == new_title
+    assert edited["raid_title_language"] == "deu"
+    patched = result(admin, "package_patch", {**record_id, "notes": "Updated description"})
+    assert json.loads(patched["raid_titles"])[0] == previous
+    shown = result(anonymous, "package_show", record_id)
+    assert shown["raid_titles"] == patched["raid_titles"]
+    search = result(anonymous, "package_search", {
+        "fq": f'name:{record["name"]}', "q": f'title:"{new_title}"',
+    })
+    assert [(item["id"], item["title"]) for item in search["results"]] == [
+        (created["id"], new_title),
+    ]
+    old_title_search = result(anonymous, "package_search", {
+        "fq": f'name:{record["name"]}', "q": f'title:"{created["title"]}"',
+    })
+    assert old_title_search["count"] == 0
+    removed = result(admin, "package_patch", {**record_id, "raid_titles": [previous]})
+    assert json.loads(removed["raid_titles"]) == [previous]
+
+
+@pytest.mark.parametrize(("changes", "field", "message"), [
+    ({"start": "", "end": "2023"}, "raid_titles", "Enter start and end dates"),
+    ({"end": ""}, "raid_titles", "Enter start and end dates"),
+    ({"end": "9999"}, "raid_titles", "must have ended before today"),
+    ({"end": "2024"}, "raid_titles", "periods must not overlap"),
+    ({"type": "Primary"}, "raid_titles", "Select an allowed value"),
+    ({"text": "x" * 101}, "raid_titles", "Use at most 100 characters"),
+    ({"language": "en-AU"}, "raid_titles", "ISO 639-3"),
+])
+def test_historical_title_api_validation(clients, record, changes, field, message):
+    invalid = errors(clients[0], "package_create", {
+        **record, "raid_title_start": "2024-02",
+        "raid_titles": [{"text": "Previous title", "type": PRIMARY, "start": "2023", "end": "2023",
+                         **changes}],
+    })
+    assert message in str(invalid[field])
+
+
+def test_title_history_draft_activation_and_language_validation(clients, record):
+    admin, _ = clients
+    historical = {"text": "Previous title", "type": PRIMARY, "start": "2023", "end": "2023"}
+    draft = result(admin, "package_create", {**record, "state": "draft", "raid_titles": [historical]})
+    invalid = errors(admin, "package_patch", {"id": draft["id"], "state": "active"})
+    assert "raid_title_start" in invalid
+    invalid = errors(admin, "package_patch", {
+        "id": draft["id"], "state": "active", "raid_title_start": "9999",
+        "raid_title_language": "zzz", "raid_description_language": "fr",
+        "raid_descriptions": [{**record["raid_descriptions"][0], "language": "fre"}],
+    })
+    assert "cannot start in the future" in str(invalid["raid_title_start"])
+    assert {"raid_title_language", "raid_description_language", "raid_descriptions"} <= invalid.keys()
+    invalid = errors(admin, "package_patch", {
+        "id": draft["id"], "notes": "", "raid_description_language": "fra",
+    })
+    assert "corresponding text" in str(invalid["raid_description_language"])
+    assert result(admin, "package_patch", {
+        "id": draft["id"], "state": "active", "raid_title_start": "2024",
+    })["state"] == "active"
+
+
 def test_organisation_api_canonicalises_preserves_and_clears(clients, record):
     admin, anonymous = clients
     rows = [
@@ -297,13 +380,19 @@ def test_embargo_is_private_and_open_access_clears_hidden_values(clients, record
         "raid_access_statement": "Release after review",
     })
     assert "raid_embargo_expiry" in invalid
+    invalid = errors(admin, "package_create", {
+        **embargoed, "private": True, "raid_embargo_expiry": "2027-02-28",
+        "raid_access_statement": "Release after review", "raid_access_statement_language": "en-AU",
+    })
+    assert "ISO 639-3" in str(invalid["raid_access_statement_language"])
     created = result(admin, "package_create", {
         **embargoed, "private": True, "raid_embargo_expiry": "2027-02-28",
-        "raid_access_statement": "Release after review",
+        "raid_access_statement": "Release after review", "raid_access_statement_language": " ENG ",
     })
     record_id = created["id"]
     assert created["raid_access_type"] == EMBARGOED
     assert created["raid_access_statement"] == "Release after review"
+    assert created["raid_access_statement_language"] == "eng"
     assert "private" in errors(admin, "package_patch", {"id": record_id, "private": False})
     assert action(anonymous, "package_show", {"id": record_id}).status in {403, 404}
     search = result(anonymous, "package_search", {"fq": f'name:{record["name"]}'})
@@ -320,6 +409,7 @@ def test_embargo_is_private_and_open_access_clears_hidden_values(clients, record
     shown = result(anonymous, "package_show", {"id": record_id})
     assert shown["raid_access_type"] == OPEN
     assert not shown.get("raid_access_statement")
+    assert not shown.get("raid_access_statement_language")
 
 
 def test_organization_editor_can_edit_private_record(runtime, clients, organization, record):
@@ -389,6 +479,10 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert missing.status == 404
 
         page.locator("#field-raid_start_date").fill("2024-02")
+        page.locator("#field-raid_title_start").fill("2024-02")
+        page.locator("#field-raid_title_language").fill("fra")
+        page.locator("#field-notes").fill("Description du projet")
+        page.locator("#field-raid_description_language").fill("fra")
         page.get_by_role("button", name="Add Contributor", exact=True).click()
         page.locator('[name="raid_contributors-1-id"]').fill(ORCID)
         page.locator('[name="raid_contributors-1-position"]').select_option(POSITION)
@@ -403,6 +497,10 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             expect(text).to_be_focused()
             text.fill(label)
             page.locator(f'[name="raid_titles-{index}-type"]').select_option(SHORT)
+        page.locator('[name="raid_titles-2-type"]').select_option(PRIMARY)
+        page.locator('[name="raid_titles-2-start"]').fill("2023")
+        page.locator('[name="raid_titles-2-end"]').fill("2024-02")
+        page.locator('[name="raid_titles-2-language"]').fill("deu")
 
         objects = page.locator('[data-module-field-name="raid_related_objects"]')
         for index, (identifier, scheme) in enumerate(
@@ -421,11 +519,16 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(expiry).to_be_visible()
         expiry.fill("2027-08-28")
         page.locator("#field-raid_access_statement").fill("Hidden draft text")
+        statement_language = page.locator("#field-raid_access_statement_language")
+        statement_language.fill("fra")
         access.select_option(OPEN)
         expect(expiry).to_be_disabled()
+        expect(statement_language).to_be_disabled()
         page.locator("#field-private").select_option("False")
         page.get_by_role("button", name="Create research activity").click()
         expect(objects.get_by_text("Categories 2: Required", exact=True)).to_be_visible()
+        expect(titles.get_by_text("Title 2: Primary title periods must not overlap.", exact=True)).to_be_visible()
+        page.locator('[name="raid_titles-2-end"]').fill("2024-01")
         objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
@@ -436,14 +539,22 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.goto(f'/raid/edit/{record["name"]}')
         titles.locator("[data-composite-remove]").first.click()
         expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
+        expect(page.locator('[name="raid_titles-1-language"]')).to_have_value("deu")
+        page.locator("#field-title").fill("Current browser title")
         page.locator('.form-actions button[name="save"]').last.click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         shown = result(clients[0], "package_show", {"id": record["name"]})
-        assert [row["text"] for row in json.loads(shown["raid_titles"])] == ["Browser second title"]
+        assert shown["title"] == "Current browser title"
+        assert shown["raid_title_language"] == shown["raid_description_language"] == "fra"
+        assert json.loads(shown["raid_titles"]) == [{
+            "text": "Browser second title", "type": PRIMARY,
+            "start": "2023", "end": "2024-01", "language": "deu",
+        }]
         assert [row["categories"] for row in json.loads(shown[RELATED_OBJECTS])] == [
             [INPUT, OUTPUT], [PROCESS],
         ]
         assert not shown.get("raid_access_statement") and shown["resources"] == []
+        assert not shown.get("raid_access_statement_language")
 
         page.goto(f'/raid/edit/{record["name"]}')
         objects.locator("[data-composite-remove]").first.click()
@@ -463,6 +574,19 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         shown = result(clients[0], "package_show", {"id": record["name"]})
         assert not shown.get(RELATED_OBJECTS)
+
+        page.goto(f'/raid/edit/{record["name"]}')
+        access.select_option(EMBARGOED)
+        page.locator("#field-private").select_option("True")
+        expiry.fill("2027-08-28")
+        page.locator("#field-raid_access_statement").fill("Release after review")
+        statement_language.fill("en-AU")
+        page.locator('.form-actions button[name="save"]').last.click()
+        expect(page.get_by_text("Enter an assigned ISO 639-3 language code.").first).to_be_visible()
+        statement_language.fill("deu")
+        page.locator('.form-actions button[name="save"]').last.click()
+        shown = result(clients[0], "package_show", {"id": record["name"]})
+        assert shown["raid_access_statement_language"] == "deu"
         assert page_errors == []
     finally:
         browser.close()

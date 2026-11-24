@@ -24,6 +24,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_validate_record": validators.validate_record,
             "raid_title": validators.title,
             "raid_description": validators.description,
+            "raid_language": validators.language,
             "raid_date": validators.activity_date,
             "raid_embargo_date": validators.embargo_date,
             "raid_contributor_id": validators.contributor_id,

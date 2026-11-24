@@ -38,13 +38,13 @@ CKAN Action API data in CKAN's shape.
 
 | RAiD property | CKAN field | Local scope |
 | --- | --- | --- |
-| [`title[]`](https://metadata.raid.org/en/latest/core/titles.html) | `title`, `raid_title_start`, `raid_titles[]` | The native title is the current primary title. Composite stores other titles with the controlled short, acronym and alternative types and optional dates. |
-| [`description[]`](https://metadata.raid.org/en/latest/core/descriptions.html) | `notes`, `raid_descriptions[]` | Native notes supply the primary description when any description is supplied. Composite stores typed supplementary descriptions. |
+| [`title[]`](https://metadata.raid.org/en/latest/core/titles.html) | `title`, `raid_title_start`, `raid_title_language`, `raid_titles[]` | The native title is the current primary title and CKAN's catalogue/search title. Composite stores dated historical primary titles and typed short, acronym and alternative titles. |
+| [`description[]`](https://metadata.raid.org/en/latest/core/descriptions.html) | `notes`, `raid_description_language`, `raid_descriptions[]` | Native notes supply the primary description when any description is supplied. Composite stores typed supplementary descriptions with optional language per row. |
 | [`date`](https://metadata.raid.org/en/latest/core/dates.html) | `raid_start_date`, `raid_end_date` | Start is required for an active record. End is optional. Date precision is preserved. |
 | [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per contributor, identified by an ORCID or ISNI URI. Includes one administrative position, optional position dates, leader/contact flags and zero or more official CRediT roles. The identifier scheme is inferred from the URI. |
 | [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
 | [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more relationship categories. |
-| [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. |
+| [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement`, `raid_access_statement_language` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. The statement language is optional. |
 | [`identifier`](https://metadata.raid.org/en/latest/core/identifier.html) and [`metadata`](https://metadata.raid.org/en/latest/core/metadata.html) | CKAN `id`, `name`, `owner_org`, and timestamps serve local catalogue operations | RAiD identifiers, registration agency, registered owner/service point, licence and service-managed registration data belong to a future registration workflow. |
 
 Repeating fields accept lists of mappings or JSON strings. CKAN returns the
@@ -54,6 +54,46 @@ Within a contributor row, submit the ORCID or ISNI URL as `id`, the
 administrative position URI as `position`, and the CRediT URIs in `roles`.
 Set `leader` and `contact` to the string `"yes"` when applicable. Omit those
 keys when they do not apply.
+
+### Title history and language
+
+The current title uses the Primary type implicitly. Each Composite title row
+stores `text`, `type`, `start`, `end` and optional `language`. The date keys
+map to RAiD `startDate` and `endDate`. The types are under
+`https://vocabulary.raid.org/title.type.schema/` with IDs `5` (Primary),
+`157` (Short), `156` (Acronym) and `4` (Alternative). The shared type
+`schemaUri` is `https://vocabulary.raid.org/title.type.schema/376`. These
+IDs follow the existing project mapping and the official
+[metadata documentation at revision `f696c2f`](https://github.com/au-research/raid-metadata/tree/f696c2fa53b1c8cfa79966283cb83f2851bd39f4/rtd/docs/source/core).
+The published [v1.6.4 title specification](https://metadata.raid.org/en/v1.6.4/core/titles.html)
+uses a different set of type IDs with the same period and language rules.
+
+To record a replacement, add the outgoing title as Historical primary with
+its text, start, last day of use and any known language. Update the current
+title and its start in the same save. An ordinary edit to the native title
+remains a correction. The current primary period is open-ended and
+must have started by today. Historical primary periods require both dates
+and must end before today. Active records with title history require an
+explicit current start. The validator treats partial dates as inclusive
+calendar ranges when checking for overlap, so a year-only end and a start
+within the same year overlap. Narrow the dates to month or day precision
+when necessary.
+
+Existing titles and optional dates retain their storage shape. A current
+title without history and supplementary titles may omit the start for
+compatibility. The RAiD specification defines creation date as the default
+start. This phase leaves undated values as supplied in CKAN. The native and
+Composite fields require no data migration.
+
+For a supplied language, CKAN stores the ISO 639-3 code directly in the
+language field. It maps to `language.id` in the corresponding RAiD text
+block, including `access.statement.language.id`. The corresponding
+`language.schemaUri` is fixed at `https://www.iso.org/standard/74575.html`
+for all three blocks. The extension checks assigned codes against the
+pinned SIL-based register bundled by `python-iso639`, normalizes case and
+leaves omitted languages unspecified. Title text is limited to 100
+characters. Descriptions and access statements are limited to 1,000.
+Switching to open access clears the statement and its language.
 
 ### Participating organisations
 

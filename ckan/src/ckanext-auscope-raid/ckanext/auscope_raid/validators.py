@@ -12,6 +12,7 @@ from ckanext.auscope_core.services.vocabulary.ror import (
     normalize_ror_id,
 )
 from ckanext.scheming.validation import scheming_validator
+from iso639 import Language, LanguageNotFoundError
 
 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
@@ -19,8 +20,10 @@ EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
 ORGANISATIONS = "raid_organisations"
 RELATED_OBJECTS = "raid_related_objects"
 LEAD_ORGANISATION = "https://vocabulary.raid.org/organisation.role.schema/182"
+PRIMARY_TITLE = "https://vocabulary.raid.org/title.type.schema/5"
 GROUPS = ("raid_titles", "raid_descriptions", "raid_contributors", ORGANISATIONS, RELATED_OBJECTS)
 EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
+ACCESS_LANGUAGE = "raid_access_statement_language"
 DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
 ORCID = re.compile(r"https://orcid\.org/([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])")
 ISNI = re.compile(r"https://isni\.org/isni/([0-9]{15}[0-9X])")
@@ -57,6 +60,20 @@ def title(value):
 
 def description(value):
     return _text(value, 1000)
+
+
+def language(value):
+    value = _text(value)
+    if not value:
+        return value
+    if re.fullmatch(r"[A-Za-z]{3}", value):
+        value = value.lower()
+        try:
+            if Language.from_part3(value).status == "A":
+                return value
+        except LanguageNotFoundError:
+            pass
+    raise tk.Invalid(tk._("Enter an assigned ISO 639-3 language code."))
 
 
 def _date_bounds(value):
@@ -171,7 +188,7 @@ def prepare(key, data, errors, context):
     if data.get(access_key) in (None, "", tk.missing):
         data[access_key] = OPEN
     if data[access_key] == OPEN:
-        for field in EMBARGO_FIELDS:
+        for field in (*EMBARGO_FIELDS, ACCESS_LANGUAGE):
             data[(field,)] = ""
 
 
@@ -187,6 +204,47 @@ def _issue(errors, field, message):
 def _check_order(errors, field, start, end, message):
     if start and end and _date_bounds(end)[1] < _date_bounds(start)[0]:
         _issue(errors, field, message)
+
+
+def _check_titles(data, errors, rows, draft, today):
+    field = "raid_titles"
+    start_field = "raid_title_start"
+    current_start = None
+    if not errors.get((start_field,)) and _value(data, start_field):
+        current_start = _date_bounds(_value(data, start_field))[0]
+        if current_start > today:
+            _issue(errors, start_field, tk._("The current primary title cannot start in the future."))
+
+    history = []
+    for number, row in enumerate(rows, 1):
+        start, end = row.get("start"), row.get("end")
+        _check_order(errors, field, start, end, tk._(
+            "Title {row}: End date precedes start date."
+        ).format(row=number))
+        if row["type"] != PRIMARY_TITLE:
+            continue
+        if not start or not end:
+            _issue(errors, field, tk._(
+                "Title {row}: Enter start and end dates for the historical primary title."
+            ).format(row=number))
+            continue
+        first, last = _date_bounds(start)[0], _date_bounds(end)[1]
+        if last >= today:
+            _issue(errors, field, tk._(
+                "Title {row}: A historical primary title must have ended before today."
+            ).format(row=number))
+        if first <= last:
+            history.append((first, last, number))
+
+    if history and not draft and current_start is None and not errors.get((start_field,)):
+        _issue(errors, start_field, tk._("Enter the current primary title's start date when recording its history."))
+    latest_end = None
+    for first, last, number in sorted(history):
+        if (latest_end is not None and first <= latest_end) or (current_start and last >= current_start):
+            _issue(errors, field, tk._(
+                "Title {row}: Primary title periods must not overlap."
+            ).format(row=number))
+        latest_end = max(latest_end, last) if latest_end is not None else last
 
 
 def _check_group_choices(errors, field, rows, subfields):
@@ -339,11 +397,8 @@ def validate_record(_field, schema):
             if issues:
                 continue  # Composite owns structural errors.
             _check_group_choices(errors, name, rows, subfields)
-            if name == "raid_titles":
-                for number, row in enumerate(rows, 1):
-                    _check_order(errors, name, row["start"], row["end"], tk._(
-                        "Title {row}: End date precedes start date."
-                    ).format(row=number))
+            if name == "raid_titles" and not errors.get((name,)):
+                _check_titles(data, errors, rows, draft, date.today())
             if name == "raid_contributors":
                 if not draft and not rows:
                     _issue(errors, name, tk._("Add at least one contributor."))
@@ -354,6 +409,13 @@ def validate_record(_field, schema):
                 _check_related_objects(errors, rows)
         if not draft and _value(data, "raid_descriptions") and not _value(data, "notes"):
             _issue(errors, "notes", tk._("Enter a primary description when adding other descriptions."))
+        for language_field, text_field in (
+            ("raid_title_language", "title"),
+            ("raid_description_language", "notes"),
+            (ACCESS_LANGUAGE, "raid_access_statement"),
+        ):
+            if _value(data, language_field) and not _value(data, text_field) and not errors.get((language_field,)):
+                _issue(errors, language_field, tk._("Enter the corresponding text to specify its language."))
         _check_access(data, errors, draft)
 
     return validate

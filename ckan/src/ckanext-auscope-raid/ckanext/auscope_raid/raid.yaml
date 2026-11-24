@@ -8,7 +8,7 @@ after_validators: raid_validate_record
 
 dataset_fields:
   - field_name: title
-    label: Primary title
+    label: Current primary title
     preset: title
     required: true
     validators: raid_title not_empty
@@ -16,14 +16,19 @@ dataset_fields:
     label: URL
     preset: dataset_slug
   - field_name: raid_title_start
-    label: Primary title start date
+    label: Current primary title start date
     validators: raid_date ignore_empty
-    help_text: YYYY, YYYY-MM or YYYY-MM-DD. If omitted, a future registration can apply its title start date default.
+    help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required when recording primary title history.
+  - field_name: raid_title_language
+    label: Current primary title language
+    validators: raid_language
+    help_text: ISO 639-3 code, for example fra for French.
   - field_name: raid_titles
-    label: Other titles
+    label: Title history and other titles
     row_label: Title
     preset: composite_repeating
     form_blanks: 0
+    help_text: When replacing the current primary title, record the previous title here with its start and end dates.
     subfields:
       - field_name: text
         label: Title text
@@ -33,6 +38,8 @@ dataset_fields:
         label: Title type
         required: true
         choices:
+          - value: https://vocabulary.raid.org/title.type.schema/5
+            label: Historical primary
           - value: https://vocabulary.raid.org/title.type.schema/157
             label: Short
           - value: https://vocabulary.raid.org/title.type.schema/156
@@ -42,15 +49,23 @@ dataset_fields:
       - field_name: start
         label: Title start date
         validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required for historical primary titles.
       - field_name: end
         label: Title end date
         validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+        help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required for historical primary titles.
+      - field_name: language
+        label: Language
+        validators: raid_language
+        help_text: ISO 639-3 code, for example fra for French.
   - field_name: notes
     label: Primary description
     form_snippet: markdown.html
     validators: raid_description
+  - field_name: raid_description_language
+    label: Primary description language
+    validators: raid_language
+    help_text: ISO 639-3 code, for example fra for French.
   - field_name: raid_descriptions
     label: Other descriptions
     row_label: Description
@@ -80,6 +95,10 @@ dataset_fields:
             label: Acknowledgements
           - value: https://vocabulary.raid.org/description.type.schema/6
             label: Other
+      - field_name: language
+        label: Language
+        validators: raid_language
+        help_text: ISO 639-3 code, for example fra for French.
   - field_name: raid_start_date
     label: Research activity start date
     required: true
@@ -335,6 +354,10 @@ dataset_fields:
     label: Embargo statement
     form_snippet: null
     validators: raid_description ignore_empty
+  - field_name: raid_access_statement_language
+    label: Embargo statement language
+    form_snippet: null
+    validators: raid_language
 
 resource_fields:
   - field_name: url

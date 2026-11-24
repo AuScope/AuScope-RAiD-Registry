@@ -6,6 +6,41 @@ from ckan.plugins.toolkit import Invalid
 from ckanext.auscope_raid import validators as v
 
 
+@pytest.mark.parametrize(("value", "expected"), [
+    (" FRA ", "fra"), ("eng", "eng"), ("yue", "yue"), ("", ""), (None, ""),
+])
+def test_language_normalizes_assigned_iso_639_3_codes(value, expected):
+    assert v.language(value) == expected
+
+
+@pytest.mark.parametrize("value", ["en", "en-AU", "fre", "zzz", "qaa", "bvs", "Kor", 123])
+def test_language_rejects_values_outside_the_current_iso_639_3_register(value):
+    with pytest.raises(v.tk.Invalid):
+        v.language(value)
+
+
+def test_title_history_checks_date_precision_and_current_title():
+    today = date(2026, 6, 15)
+    data = {("raid_title_start",): "2024-02"}
+    rows = [
+        {"type": v.PRIMARY_TITLE, "start": "2023", "end": "2024-01"},
+        {"type": v.PRIMARY_TITLE, "start": "2020", "end": "2022"},
+    ]
+    errors = {}
+    v._check_titles(data, errors, rows, False, today)
+    assert errors == {}
+
+    rows[0]["end"] = "2024-02"
+    v._check_titles(data, errors, rows, False, today)
+    assert "periods must not overlap" in str(errors[("raid_titles",)])
+
+    errors = {}
+    rows[0]["end"] = "2024-01"
+    rows[1]["end"] = "2023"
+    v._check_titles(data, errors, rows, False, today)
+    assert "periods must not overlap" in str(errors[("raid_titles",)])
+
+
 @pytest.mark.parametrize("value", ["2024", "2024-02", "2024-02-29", " 2024-02-29 "])
 def test_activity_date_preserves_precision(value):
     assert v.activity_date(value) == value.strip()
