@@ -6,6 +6,37 @@ draft_fields_required: false
 before_validators: raid_prepare
 after_validators: raid_validate_record
 
+form_groups:
+  - id: activity
+    heading: About the research activity
+    fields:
+      - title
+      - name
+      - raid_title_start
+      - raid_title_language
+      - raid_titles
+      - notes
+      - raid_description_language
+      - raid_descriptions
+      - raid_start_date
+      - raid_end_date
+  - id: contributors
+    heading: Contributors
+    fields: [raid_contributors]
+  - id: organisations
+    heading: Research organisations
+    expanded: false
+    fields: [raid_organisations]
+  - id: related-objects
+    heading: Related research outputs and inputs
+    expanded: false
+    fields: [raid_related_objects]
+  - id: access
+    heading: Ownership and access
+    expanded: false
+    fields: [owner_org, raid_access_type]
+    error_fields: [private, raid_embargo_expiry, raid_access_statement, raid_access_statement_language]
+
 dataset_fields:
   - field_name: title
     label: Current primary title

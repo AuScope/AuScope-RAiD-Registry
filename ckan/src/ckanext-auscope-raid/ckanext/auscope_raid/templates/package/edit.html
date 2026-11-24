@@ -3,3 +3,38 @@
 {% block subtitle %}
   {% if dataset_type == 'raid' %}{{ _('Edit Research Activity') }}{% else %}{{ super() }}{% endif %}
 {% endblock %}
+
+{% block wrapper_class %}
+  {{ super() }}{% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %} auscope-core-form-page{% endif %}
+{% endblock %}
+
+{% block page_header %}
+  {% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %}
+    {% from 'snippets/auscope_core/form_page.html' import form_header, form_navigation with context %}
+    {% asset 'auscope_core/auscope-core-form-page-css' %}
+    {% set navigation %}
+      {% call form_navigation(_('Research activity management')) %}{{ self.content_primary_nav() }}{% endcall %}
+    {% endset %}
+    <div class="module-content auscope-core-form-page-heading">
+      {{ form_header(_('Edit Research Activity'), actions=self.content_action(), navigation=navigation) }}
+    </div>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
+{% block content_primary_nav %}
+  {% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %}
+    <li>
+      <a href="{{ h.url_for('raid.edit', id=pkg.name) }}" aria-current="page">
+        <i class="fa fa-pencil" aria-hidden="true"></i> {{ _('Edit metadata') }}
+      </a>
+    </li>
+    {{ h.build_nav_icon('raid.resources', _('Reorder resources'), id=pkg.name, icon='bars') }}
+    {% if h.check_config_permission('allow_dataset_collaborators') and h.check_access('package_collaborator_create', {'id': pkg_dict.id}) %}
+      {{ h.build_nav_icon('raid.collaborators_read', _('Collaborators'), id=pkg.name, icon='users') }}
+    {% endif %}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

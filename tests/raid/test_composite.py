@@ -174,6 +174,11 @@ def test_browser_create_edit_and_remove(api, browser, dataset_payload, organizat
     page.get_by_role("button", name="Login", exact=True).click()
     expect(page.locator(".account.authed")).to_be_visible()
     page.goto("/raid-composite-test/new")
+    expect(page.locator(".auscope-core-form-groups")).to_have_count(0)
+    expect(page.locator(".auscope-core-form-page, .auscope-core-form-stages")).to_have_count(0)
+    expect(page.locator("ol.stages")).to_be_visible()
+    expect(page.locator('[href*="auscope-core-form-page"]')).to_have_count(0)
+    expect(page.locator('[src*="auscope-core-form-groups"]')).to_have_count(0)
     page.locator("#field-title").fill(name)
     page.locator("#field-organizations").select_option(organization["id"])
     labels = page.locator('[data-module-field-name="test_labels"]')
@@ -205,6 +210,8 @@ def test_browser_create_edit_and_remove(api, browser, dataset_payload, organizat
     expect(page.get_by_role("link", name="https://example.test/reference")).to_be_visible()
 
     page.goto(f"/raid-composite-test/edit/{name}")
+    expect(page.locator(".auscope-core-form-groups")).to_have_count(0)
+    expect(page.locator(".form-actions.auscope-core-form-actions")).to_have_count(0)
     first = labels.locator("[data-composite-row]").first
     first.locator("[data-composite-remove]").click()
     expect(page.locator('[name="test_labels-1-text"]')).to_have_value("Browser second")

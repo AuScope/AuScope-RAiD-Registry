@@ -57,6 +57,149 @@ the pinned wheel with
 These commands use the existing RAiD project and its named volumes. PIDINST
 uses its own Compose files and `.env`.
 
+## Shared dataset form sections
+
+Open [Create Research Activity](http://localhost:5012/raid/new) after signing
+in. Use the Core development override above to exercise local Core changes.
+The image still pins the prior Core revision, so running the image alone uses
+the original Scheming field layout until the Core pin is updated. The RAiD
+adapter checks for the shared helper and delegates to Scheming when the
+helper or group configuration is absent.
+
+RAiD's `raid.yaml` supplies the section IDs, display order, field membership
+and opening states. About the research activity and Contributors start open.
+Research organisations, Related research outputs and inputs, and Ownership
+and access start closed and open on relevant validation errors. The access
+section includes the existing companion controls rendered by the visibility
+and access snippets. Those controls keep their original submission names.
+
+The adapter lives in
+`templates/scheming/package/snippets/package_form.html` in the RAiD extension.
+Its field loop follows the installed Scheming 3.1.0 template at
+`de22cc4ecf091ef50cd473be2b6baa767c7ff2d4`. The installed form template,
+field renderer, schema helpers and plugin file matched the pinned source by
+SHA-256. Core's `docs/form-groups.md` documents the shared contract and how
+to adapt a legacy `groupBy` schema.
+
+The sections affect presentation on create and edit. The existing Scheming
+and Composite validation paths still produce and store the same metadata.
+The adapter preserves the existing form stages, action buttons, phase inputs,
+and resource-free creation setting.
+
+### Phase 2C verification
+
+The isolated test project ran CKAN 2.12.1 with its own database and search
+index. Core integration tests used the guarded `ckan_test` database and a
+dedicated Solr instance.
+
+| Check | Result |
+| --- | --- |
+| Core guarded integration suite | 258 passed |
+| Core vocabulary picker JavaScript | 9 passed |
+| Core Ruff | Passed |
+| RAiD validator unit tests | 67 passed |
+| RAiD Action API and Edge suite | 39 passed |
+| Composite fixture, including ungrouped create and edit in Edge | 5 passed |
+| RAiD create with the prior pinned Core wheel | Confirmed the standard Scheming layout in Edge |
+| Local RAiD development create form | Confirmed in Edge at 1200 px and 390 px |
+
+The browser suite covers create and edit, keyboard disclosure and focus,
+reopening a section for server and browser validation, repeatable editing and
+removal, ROR lookup and outage behavior, embargo fields, and stored API
+values. This phase verifies CKAN 2.12.1. Legacy Data, Sample and PIDINST
+adapters still need their own stack and browser parity checks.
+
+## Phase 2D shared form page UI
+
+RAiD opts in on create and edit when the local Core checkout exposes
+`auscope_core_form_page_available`. Create shows one research activity
+metadata stage. Edit shows the existing management links and actions.
+RAiD uses the CKAN form action blocks for the buttons, their submit values and
+the delete permission check. The Phase 2C sections, form instructions,
+resource-free submission and Scheming validation use the existing paths.
+
+Open [Create Research Activity](http://localhost:5012/raid/new) on the local
+RAiD stack after signing in. For edit, open an existing activity from
+[Research Activities](http://localhost:5012/raid/) and select **Manage**. The
+edit route is `/raid/edit/<name>`. The local editable Core override above
+enables both Phase 2C and Phase 2D. With the pinned Core wheel, RAiD uses the
+original Scheming form presentation.
+
+### Reference implementations
+
+| Repository | Presentation carried into Core | Workflow owned by the repository |
+| --- | --- | --- |
+| Data | Royal-blue active stage, CKAN form shell and right-aligned primary action | Scheming page selection, draft navigation and Add Data |
+| Sample | Single-stage indicator, metadata navigation and final action row | Collection and collaborator checks, Finish, Save & add another |
+| PIDINST | Single-stage strip and wrapping lifecycle and save action groups | Cancel destination, instrument lifecycle, save and attachment return paths |
+
+The review used the current public Data and Sample sources in
+[AuScope/ckan-docker](https://github.com/AuScope/ckan-docker/tree/b841641eddf943ea34001982475111de29aa678b/ckan/src).
+The [PIDINST form sources](https://github.com/AuScope/AuScope-instrument-registry/tree/beb088ed1887967794315196a9f7dcb1f835c619/ckan/src/ckanext-pidinst-theme/ckanext/pidinst_theme)
+matched the local mirror for the stage snippet, action template, edit
+navigation and both relevant CSS files. The reference templates and
+styles use CKAN columns and stage classes, plus native links and submit
+buttons. Data and Sample also select full-width form layouts for some
+routes. Core styles the CKAN columns the consumer supplies, including
+RAiD's existing sidebar, and uses CSS wrapping for stages. Field and
+workflow scripts stay in the consumer extensions.
+
+### Files changed
+
+| Checkout | Files |
+| --- | --- |
+| Core | `templates/snippets/auscope_core/form_page.html`, `assets/css/form-page.css`, `assets/webassets.yml`, `plugin.py`, `tests/test_form_page.py` and `tests/test_plugin.py` under `ckanext/auscope_core`. Usage and adoption are in `docs/form-page.md`, with references from `README.md`, `docs/architecture.md` and `docs/decisions.md`. |
+| RAiD | `templates/package/base_form_page.html`, `templates/package/edit.html` and `templates/scheming/package/snippets/package_form.html` under the RAiD extension, plus `tests/test_registry.py` in the extension, `tests/raid/test_composite.py` and this document. |
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Core guarded CKAN integration suite | 263 passed |
+| Core vocabulary picker JavaScript | 9 passed |
+| Core Ruff | Passed |
+| RAiD validator unit tests | 67 passed |
+| RAiD Action API and Edge suite | 39 passed |
+| Composite fixture with the standard CKAN form | 5 passed |
+| RAiD with the pinned Core wheel | Standard Scheming create form verified in Edge |
+| RAiD create and edit in Edge | 1200, 390 and 320 px, with no horizontal overflow |
+| Separate Core multi-stage browser fixture | Stage states, focus, tab order and native stage submission verified at all three widths |
+
+The Core suite used `ckan_test` and its dedicated Solr service. The RAiD
+submission tests and Composite fixture ran against separate disposable
+Compose projects. Use `docker-compose.raid.core-dev.yml` alongside
+`docker-compose.raid.yml` for the opt-in registry tests. Use both files
+with `docker-compose.raid.composite-test.yml` for the Composite fallback
+check with the newer Core installed.
+
+The Edge before-and-after screenshots for create and edit are in
+`%TEMP%\raid-phase-2d` at 1200 and 390 px. The edit comparison used the
+same disposable activity in both builds. Its
+[edit page](http://localhost:5014/raid/edit/raid-1e355814af40) is available
+while the Phase 2D test project is running.
+
+The compatibility baseline is CKAN 2.12.1 with Scheming 3.1.0. Data and
+Sample on CKAN 2.10.1 and PIDINST on 2.11.4 still need their own template,
+asset and browser checks before adoption. Keyboard verification used Edge
+with native links, buttons and disclosures.
+
+## Phase 2F compatibility
+
+Keep `auscope_core auscope_composite auscope_raid scheming_datasets` in this
+order for the integrated RAiD stack. The picker loads CKAN's `base/main`, which
+also loads Select2. Composite can run with Scheming on its own. RAiD's groups
+use Scheming's existing field snippet and native form actions. The grouped
+adapter still selects fields and supplies defaults and CKAN phase inputs,
+and the edit header still sets the current navigation link. Recheck those
+template blocks when CKAN or Scheming changes.
+
+Composite's browser form retains API-only keys on surviving dataset rows.
+Remove the row to remove its attached metadata. If the stored row changes
+while its form is open, a stale row reference is rejected. The form should be
+reloaded before editing the current values. Deployment should use a stable
+CKAN secret across its workers. Checkout-free packaging, pinned wheel
+integration, and production deployment verification remain Phase 2G work.
+
 ## Production-base image
 
 From the application repository root, build with the production runtime base.

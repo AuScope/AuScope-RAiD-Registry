@@ -22,6 +22,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
     def get_helpers(self):
         return {
             "raid_requires_resources": raid_requires_resources,
+            "raid_ror_url": raid_ror_url,
             "humanize_entity_type": humanize_entity_type,
         }
 
@@ -52,6 +53,13 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
 
 def raid_requires_resources():
     return toolkit.config["ckan.dataset.create_on_ui_requires_resources"]
+
+
+def raid_ror_url(value):
+    try:
+        return validators.organisation_id(value)
+    except toolkit.Invalid:
+        return None
 
 
 def raid_only():

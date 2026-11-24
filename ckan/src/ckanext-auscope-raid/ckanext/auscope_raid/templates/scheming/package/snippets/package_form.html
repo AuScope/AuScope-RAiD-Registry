@@ -1,7 +1,72 @@
 {% ckan_extends %}
 
+{% block basic_fields %}
+  {% set schema = h.scheming_get_dataset_schema(dataset_type) if dataset_type == 'raid' else none %}
+  {% if schema and schema.get('form_groups') and 'auscope_core_form_groups' in h %}
+    {% from 'snippets/auscope_core/form_group.html' import form_group %}
+    {% asset 'auscope_core/auscope-core-form-groups-css' %}
+    {% asset 'auscope_core/auscope-core-form-groups-js' %}
+    {% set pages = h.scheming_get_dataset_form_pages(dataset_type) %}
+    {% set active_page = data.get('_form_page', 1) | int %}
+    {% set fields = pages[active_page - 1]['fields'] if pages else schema.dataset_fields %}
+    {% set groups = h.auscope_core_form_groups(schema.dataset_fields, fields, schema.form_groups, errors) %}
+
+    {# Match the field contract of the installed Scheming 3.1.0 template. #}
+    {% macro render_fields(fields) %}
+      {% for field in fields %}
+        {% if field.field_name not in data %}
+          {% if field.default_jinja2 %}
+            {% do data.__setitem__(field.field_name, h.scheming_render_from_string(field.default_jinja2)) %}
+          {% elif field.default %}
+            {% do data.__setitem__(field.field_name, field.default) %}
+          {% endif %}
+        {% endif %}
+        {% snippet 'scheming/snippets/form_field.html',
+          field=field, data=data, errors=errors, licenses=c.licenses,
+          entity_type='dataset', object_type=dataset_type %}
+      {% endfor %}
+    {% endmacro %}
+
+    <div class="auscope-core-form-groups" data-module="auscope-core-form-groups">
+      {% for group in groups %}
+        {% if group.id %}
+          {% call form_group('raid-form-' ~ group.id, h.scheming_language_text(group.heading),
+              h.scheming_language_text(group.description) if group.description else none, group.expanded) %}
+            {{ render_fields(group.fields) }}
+          {% endcall %}
+        {% else %}
+          {{ render_fields(group.fields) }}
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    {% if pages %}
+      <input type="hidden" name="_ckan_phase" value="{{ active_page }}" />
+    {% elif 'resource_fields' not in schema %}
+      <input type="hidden" name="_ckan_phase" value="" />
+    {% endif %}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
 {% block stages %}
-  {% if dataset_type != 'raid' or h.raid_requires_resources() %}
+  {% if dataset_type != 'raid' or h.raid_requires_resources() or h.scheming_get_dataset_form_pages(dataset_type) %}
+    {{ super() }}
+  {% elif form_style != 'edit' and 'auscope_core_form_page_available' in h %}
+    {% from 'snippets/auscope_core/form_page.html' import form_stages with context %}
+    {{ form_stages([{'label': _('Research activity metadata'), 'state': 'active'}]) }}
+  {% endif %}
+{% endblock %}
+
+{% block form_actions %}
+  {% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %}
+    {% import 'macros/form.html' as form %}
+    {% from 'snippets/auscope_core/form_page.html' import form_actions with context %}
+    {% set secondary %}{{ self.delete_button() }}{{ self.publish_button() }}{% endset %}
+    {{ form.required_message() }}
+    {{ form_actions(primary=self.save_button(), secondary=secondary, description=self.disclaimer()) }}
+  {% else %}
     {{ super() }}
   {% endif %}
 {% endblock %}
@@ -13,7 +78,8 @@
 {% endblock %}
 
 {% block save_button_text %}
-  {% if dataset_type == 'raid' and form_style != 'edit' and not h.raid_requires_resources() %}
+  {% if dataset_type == 'raid' and form_style != 'edit' and not h.raid_requires_resources()
+        and not h.scheming_get_dataset_form_pages(dataset_type) %}
     {{ _('Create Research Activity') }}
   {% else %}
     {{ super() }}

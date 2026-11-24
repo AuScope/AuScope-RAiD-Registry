@@ -1,5 +1,18 @@
 {% ckan_extends %}
 
+{% block wrapper_class %}
+  {{ super() }}{% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %} auscope-core-form-page{% endif %}
+{% endblock %}
+
+{% block primary_content_inner %}
+  {% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %}
+    {% from 'snippets/auscope_core/form_page.html' import form_header with context %}
+    {% asset 'auscope_core/auscope-core-form-page-css' %}
+    {{ form_header(h.humanize_entity_type('package', dataset_type, 'create title')) }}
+  {% endif %}
+  {{ super() }}
+{% endblock %}
+
 {% block info_module %}
   {% if dataset_type == 'raid' %}
     <section class="module module-narrow module-shallow">

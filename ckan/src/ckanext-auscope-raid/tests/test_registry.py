@@ -411,7 +411,7 @@ def test_related_objects_api_round_trip_update_and_clear(clients, record, relate
     ({"id": ""}, "Required"),
     ({"scheme": ""}, "Required"),
     ({"type": ""}, "Required"),
-    ({"categories": []}, "Select at least one category"),
+    ({"categories": []}, "Categories 1: Required"),
     ({"categories": [INPUT, INPUT]}, "Select each category once"),
     ({"categories": ["Input"]}, "Select allowed categories"),
     ({"type": "Dataset"}, "Select an allowed value"),
@@ -521,6 +521,28 @@ def test_incomplete_draft_requires_metadata_to_activate(clients, record):
     assert active["state"] == "active"
 
 
+def assert_responsive_form_page(page):
+    layout = page.locator(".auscope-core-form-page")
+    sidebar = layout.locator(":scope > .secondary")
+    main = layout.locator(":scope > .primary")
+    original_viewport = page.viewport_size
+    for width in (1200, 390, 320):
+        page.set_viewport_size({"width": width, "height": 960})
+        sidebar_box = sidebar.bounding_box()
+        main_box = main.bounding_box()
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        if width == 1200:
+            assert sidebar_box["x"] < main_box["x"]
+            assert sidebar_box["y"] == main_box["y"]
+        else:
+            assert sidebar_box["x"] == main_box["x"]
+            assert sidebar_box["y"] < main_box["y"]
+        for selector in (".auscope-core-form-header", ".auscope-core-form-actions"):
+            box = layout.locator(selector).bounding_box()
+            assert 0 <= box["x"] < box["x"] + box["width"] <= width
+    page.set_viewport_size(original_viewport)
+
+
 def test_browser_create_display_edit_and_remove(runtime, clients, organization, record):
     from playwright.sync_api import expect
 
@@ -542,6 +564,26 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.get_by_role("link", name="Create Research Activity").click()
         expect(page).to_have_url(f"{URL}/raid/new")
         expect(page).to_have_title("Create Research Activity - AuScope RAiD Registry")
+        expect(page.get_by_role("heading", name="Create Research Activity", level=1)).to_be_visible()
+        stages = page.get_by_role("list", name="Form progress")
+        expect(stages.get_by_role("listitem")).to_have_count(1)
+        expect(stages.locator('[aria-current="step"]')).to_have_text("1 Research activity metadata")
+        expect(stages.locator("a, button")).to_have_count(0)
+        expect(page.locator(".auscope-core-form-actions button[name=save]")).to_have_count(1)
+        assert_responsive_form_page(page)
+        sections = page.locator(".auscope-core-form-group")
+        expect(sections.locator("summary")).to_have_text([
+            "About the research activity", "Contributors", "Research organisations",
+            "Related research outputs and inputs", "Ownership and access",
+        ])
+        expect(page.locator(".auscope-core-form-group[open]")).to_have_count(2)
+        access_summary = page.locator("#raid-form-access summary")
+        page.locator("#raid-form-related-objects summary").focus()
+        page.keyboard.press("Tab")
+        expect(access_summary).to_be_focused()
+        assert access_summary.evaluate("(el) => getComputedStyle(el).outlineStyle") == "solid"
+        page.keyboard.press("Enter")
+        expect(page.locator("#raid-form-access")).to_have_attribute("open", "")
         expect(page.locator("#field-raid_start_date")).to_be_visible()
         expect(page.locator(".slug-preview")).to_be_visible()
         page.locator("#field-title").fill(record["name"])
@@ -579,6 +621,8 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.locator('[name="raid_titles-2-language"]').fill("deu")
 
         objects = page.locator('[data-module-field-name="raid_related_objects"]')
+        related_summary = page.locator("#raid-form-related-objects summary")
+        related_summary.press("Space")
         for index, (identifier, scheme) in enumerate(
             ((DOI + "10.1000/browser", DOI), (HANDLE + "10794/browser", HANDLE)), 1
         ):
@@ -589,10 +633,30 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             row.get_by_label("Resource type").select_option(label="Dataset")
         objects.locator("[data-composite-row]").first.get_by_label("Input", exact=True).check()
         objects.locator("[data-composite-row]").first.get_by_label("Output", exact=True).check()
+        related_url = objects.locator("[data-composite-row]").first.get_by_label(
+            "Persistent identifier URL",
+        )
+        related_url.fill("not a URL")
+        related_toggle = objects.locator("[data-composite-row]").first.locator("[data-composite-toggle]")
+        related_toggle.press("Enter")
+        expect(related_toggle).to_have_attribute("aria-expanded", "false")
+        related_summary.click()
+        assert not related_url.evaluate("(el) => el.reportValidity()")
+        expect(related_toggle).to_have_attribute("aria-expanded", "true")
+        expect(related_url).to_be_focused()
+        related_url.fill(DOI + "10.1000/browser")
 
+        access_summary.click()
         expect(expiry).to_be_hidden()
         access.select_option(EMBARGOED)
         expect(expiry).to_be_visible()
+        access_summary.click()
+        page.get_by_role("button", name="Create research activity").click()
+        expect(page.locator("#raid-form-access")).to_have_attribute("open", "")
+        expect(expiry).to_be_visible()
+        expect(page.locator("#raid-form-access").get_by_text(
+            "Required for embargoed access.",
+        ).first).to_be_visible()
         expiry.fill("2027-08-28")
         page.locator("#field-raid_access_statement").fill("Hidden draft text")
         statement_language = page.locator("#field-raid_access_statement_language")
@@ -601,7 +665,9 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(expiry).to_be_disabled()
         expect(statement_language).to_be_disabled()
         page.locator("#field-private").select_option("False")
+        related_summary.click()
         page.get_by_role("button", name="Create research activity").click()
+        expect(page.locator("#raid-form-related-objects")).to_have_attribute("open", "")
         expect(objects.get_by_text("Categories 2: Required", exact=True)).to_be_visible()
         expect(titles.get_by_text("Title 2: Primary title periods must not overlap.", exact=True)).to_be_visible()
         page.locator('[name="raid_titles-2-end"]').fill("2024-01")
@@ -615,6 +681,21 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
 
         page.goto(f'/raid/edit/{record["name"]}')
         expect(page).to_have_title("Edit Research Activity - AuScope RAiD Registry")
+        expect(page.get_by_role("heading", name="Edit Research Activity", level=1)).to_be_visible()
+        expect(page.get_by_role("list", name="Form progress")).to_have_count(0)
+        assert_responsive_form_page(page)
+        navigation = page.get_by_role("navigation", name="Research activity management")
+        edit_link = navigation.get_by_role("link", name="Edit metadata")
+        expect(edit_link).to_have_attribute("href", f'/raid/edit/{record["name"]}')
+        expect(edit_link).to_have_attribute("aria-current", "page")
+        view_link = page.locator(".auscope-core-form-header-actions").get_by_role(
+            "link", name="View Research Activity",
+        )
+        expect(view_link).to_have_attribute("href", f'/raid/{record["name"]}')
+        view_link.focus()
+        page.keyboard.press("Tab")
+        expect(edit_link).to_be_focused()
+        assert edit_link.evaluate("(el) => getComputedStyle(el).outlineStyle") == "solid"
         expect(page.get_by_role("button", name="Update Research Activity")).to_be_visible()
         titles.locator("[data-composite-remove]").first.click()
         expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
@@ -636,6 +717,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert not shown.get("raid_access_statement_language")
 
         page.goto(f'/raid/edit/{record["name"]}')
+        related_summary.click()
         objects.locator("[data-composite-remove]").first.click()
         remaining = objects.locator("[data-composite-row]")
         expect(remaining.get_by_label("Persistent identifier URL")).to_have_attribute(
@@ -648,6 +730,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert [row["id"] for row in json.loads(shown[RELATED_OBJECTS])] == [HANDLE + "10794/browser"]
 
         page.goto(f'/raid/edit/{record["name"]}')
+        related_summary.click()
         objects.locator("[data-composite-remove]").click()
         page.locator('.form-actions button[name="save"]').last.click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
@@ -655,18 +738,73 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert not shown.get(RELATED_OBJECTS)
 
         page.goto(f'/raid/edit/{record["name"]}')
+        access_summary.click()
         access.select_option(EMBARGOED)
         page.locator("#field-private").select_option("True")
         expiry.fill("2027-08-28")
         page.locator("#field-raid_access_statement").fill("Release after review")
         statement_language.fill("en-AU")
+        access_summary.click()
         page.locator('.form-actions button[name="save"]').last.click()
+        expect(page.locator("#raid-form-access")).to_have_attribute("open", "")
         expect(page.get_by_text("Enter an assigned ISO 639-3 language code.").first).to_be_visible()
         statement_language.fill("deu")
         page.locator('.form-actions button[name="save"]').last.click()
         shown = result(clients[0], "package_show", {"id": record["name"]})
         assert shown["raid_access_statement_language"] == "deu"
         assert page_errors == []
+    finally:
+        browser.close()
+
+
+def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    titles = [
+        {"text": f"Title {number}", "type": SHORT, "imported": {"source": f"origin-{number}"}}
+        for number in (1, 2, 3)
+    ]
+    created = result(admin, "package_create", {**record, "raid_titles": titles})
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    try:
+        page = browser.new_page(base_url=URL)
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        page.goto(f"/raid/edit/{created['name']}")
+        group = page.locator('[data-module-field-name="raid_titles"]')
+        rows = group.locator("[data-composite-rows] > [data-composite-row]")
+        assert "origin-3" not in group.inner_html()
+        rows.nth(1).get_by_role("button", name="Remove Title 2").click()
+        expect(rows.nth(1).locator("legend")).to_have_text("Title history and other titles 2")
+        start = rows.nth(1).get_by_role("textbox", name="Title start date")
+        expect(start).to_have_attribute("aria-describedby", "field-raid_titles-2-start-help")
+        rows.nth(1).get_by_role("textbox", name="Title text").fill("Edited title")
+        group.get_by_role("button", name="Add Title", exact=True).click()
+        rows.last.get_by_role("textbox", name="Title text").fill("New title")
+        rows.last.get_by_label("Title type").select_option(SHORT)
+        page.locator("#field-raid_start_date").fill("invalid")
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page.get_by_text("Enter a valid date as", exact=False).first).to_be_visible()
+        expect(rows.nth(1).get_by_role("textbox", name="Title text")).to_have_value("Edited title")
+        page.locator("#field-raid_start_date").fill(record["raid_start_date"])
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page.get_by_text("Edited title", exact=True)).to_be_visible()
+        saved = result(admin, "package_show", {"id": created["id"]})
+        assert json.loads(saved["raid_titles"]) == [
+            {**titles[0], "start": "", "end": "", "language": ""},
+            {**titles[2], "text": "Edited title", "start": "", "end": "", "language": ""},
+            {"text": "New title", "type": SHORT, "start": "", "end": "", "language": ""},
+        ]
+        page.goto(f"/raid/edit/{created['name']}")
+        while rows.count():
+            rows.last.locator("[data-composite-remove]").click()
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        assert not result(admin, "package_show", {"id": created["id"]}).get("raid_titles")
     finally:
         browser.close()
 
@@ -696,6 +834,8 @@ def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clie
         expect(page.locator(".account.authed")).to_be_visible()
         edit_url = f'/raid/edit/{record["name"]}'
         page.goto(edit_url)
+        section_summary = page.locator("#raid-form-organisations summary")
+        section_summary.press("Enter")
         group = page.locator('[data-module-field-name="raid_organisations"]')
         rows = group.locator("[data-composite-row]")
         save = page.locator('.form-actions button[name="save"]').last
@@ -723,6 +863,7 @@ def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clie
         page.unroute(endpoint)
         page.route(endpoint, lambda route: route.fulfill(status=503, json={"error": {}}))
         page.goto(edit_url)
+        section_summary.click()
         picker = rows.first.locator(".select2-selection")
         expect(picker).to_contain_text("Lead University")
         picker.click()
@@ -738,6 +879,7 @@ def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clie
         assert json.loads(shown["raid_organisations"])[0]["name"] == "Lead University"
 
         page.goto(edit_url)
+        section_summary.click()
         rows.first.locator(".select2-selection__clear").click()
         expect(lead_input).to_have_value("")
         expect(page.locator('[name="raid_organisations-1-name"]')).to_have_value("")

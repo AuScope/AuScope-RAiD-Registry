@@ -1,1 +1,3 @@
-<a href="{{ value }}">{{ composite_row.get('name') or value }}</a>
+{% set url = h.raid_ror_url(value) %}
+{% set label = composite_row.get('name') or value %}
+{% if url %}<a href="{{ url }}">{{ label }}</a>{% else %}{{ label }}{% endif %}

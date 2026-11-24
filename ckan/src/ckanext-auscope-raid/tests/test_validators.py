@@ -1,6 +1,10 @@
 from datetime import date
 
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
+from jinja2 import Environment
 from ckan.plugins.toolkit import Invalid
 
 from ckanext.auscope_raid import validators as v
@@ -155,3 +159,19 @@ def test_related_object_identifier_preserves_resolver_path(identifier):
 def test_invalid_related_object_identifier(identifier):
     with pytest.raises(Invalid):
         v.related_object_id(identifier)
+
+
+def test_ror_display_links_only_valid_stored_identifiers():
+    from ckanext.auscope_raid.plugin import raid_ror_url
+
+    path = (
+        Path(v.__file__).with_name("templates") / "scheming" / "display_snippets"
+        / "raid_organisation_ror.html"
+    )
+    template = Environment(autoescape=True).from_string(path.read_text(encoding="utf-8"))
+    context = {"h": SimpleNamespace(raid_ror_url=raid_ror_url), "composite_row": {}}
+    valid = template.render(value="01nfmeh72", **context)
+    assert 'href="https://ror.org/01nfmeh72"' in valid
+    invalid = template.render(value="https://example.test/<legacy>", **context)
+    assert "<a " not in invalid
+    assert "https://example.test/&lt;legacy&gt;" in invalid

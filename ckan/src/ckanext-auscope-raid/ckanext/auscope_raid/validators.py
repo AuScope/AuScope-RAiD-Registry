@@ -357,10 +357,6 @@ def _check_related_objects(errors, rows):
             _issue(errors, RELATED_OBJECTS, tk._(
                 "Related object {row}: Identifier URL must match the selected scheme."
             ).format(row=number))
-        if not row.get("categories"):
-            _issue(errors, RELATED_OBJECTS, tk._(
-                "Related object {row}: Select at least one category."
-            ).format(row=number))
         # DOI names are case-insensitive. Preserve URL case in storage and links.
         key = identifier
         if scheme in (DOI_RESOLVER, HANDLE_RESOLVER):
