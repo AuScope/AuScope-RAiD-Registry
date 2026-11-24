@@ -5,27 +5,23 @@ The registry installs `ckanext-auscope-composite` 0.1.0 and enables its
 
 | Dependency | Revision or version |
 | --- | --- |
-| AuScope Composite | `6975c935d0134ca10f05af3fd696f690b045ec0b` |
-| AuScope Core | `085ebf36b8d7e89cbbf09b33f67fb7e675fe859c` |
+| AuScope Composite | `2b62536825580ff6a49fc1364d13719710e8a688` |
+| AuScope Core | `670b432f4ff3f4e5389c99393ea7d7c53b33c608` |
 | CKAN Scheming 3.1.0 | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
 | CKAN and Python verified | CKAN 2.12.1, Python 3.14.10 |
 
 ## Build and configuration
 
-Clone the standalone Composite repository as a sibling of the registry. The
-Docker build reads the pinned commit from that clone's Git directory. The
-checked-out branch and working files can vary. Set `RAID_COMPOSITE_GIT_DIR` in
-the shell or in `.env.raid` to point Compose at another Git directory containing
-the commit. The builder creates wheels, and the runtime image installs them.
-The Git directories for Composite and Core stay on the build side. The stack
-also needs the sibling Core clone described in the [RAiD setup](../README.md#run-locally).
+BuildKit fetches the pinned Composite commit from GitHub using a build secret.
+Set `GIT_AUTH_TOKEN` in your shell to a GitHub token with read access to
+`AuScope/ckanext-auscope-composite`. The builder creates wheels and the
+runtime image installs them. See the [RAiD setup](../README.md#run-locally).
 
 ```sh
-git clone https://github.com/AuScope/ckanext-auscope-composite.git ../ckanext-auscope-composite
 docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --build --wait --wait-timeout 240
 ```
 
-The same Dockerfile and Composite Git context are used in the
+The same Dockerfile and build secret are used in the
 [local production-base build](raid-extension.md#production-base-image).
 
 Enable `auscope_composite` before `scheming_datasets` in `ckan.plugins`
@@ -59,7 +55,10 @@ The Action API accepts a list of mappings or a JSON string. Forms submit fields
 named `<parent>-<row index>-<subfield>`. Flattened input takes precedence when
 both representations are supplied. Rows are stored in order as a JSON string.
 Empty rows are discarded, and a cleared optional field returns an empty string.
-An omitted field in `package_patch` retains its stored value. Composite reports
+An omitted field in `package_patch` retains its stored value. Browser edits
+preserve API-only keys on retained rows. Removing a row removes its metadata.
+If referenced row data changes before the form is saved, the editor must reload
+the record. Composite reports
 errors under the parent field, with the subfield label and one-based row number
 in the message.
 
@@ -75,7 +74,7 @@ visibility and server-side URL validation.
 
 Use a separate Compose project for the tests. The commands below use PowerShell,
 uv and Microsoft Edge. For another Chromium installation, set
-`PLAYWRIGHT_BROWSER_PATH` to its executable.
+`PLAYWRIGHT_BROWSER_PATH` to its executable. Set the build secret before building.
 
 ```powershell
 $env:RAID_CKAN_PORT = '5013'
@@ -91,7 +90,7 @@ docker compose @stack down
 ```
 
 Composite's existing test suite includes database and Solr reset fixtures. Run it
-using the [standalone test harness](https://github.com/AuScope/ckanext-auscope-composite/blob/6975c935d0134ca10f05af3fd696f690b045ec0b/docs/functional-testing.md)
+using the [standalone test harness](https://github.com/AuScope/ckanext-auscope-composite/blob/2b62536825580ff6a49fc1364d13719710e8a688/docs/functional-testing.md)
 or a dedicated test project with separate PostgreSQL, Solr and Redis services.
 
 ## Verification on 2026-11-23

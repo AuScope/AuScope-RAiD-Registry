@@ -6,9 +6,8 @@ services:
     build:
       context: ckan
       dockerfile: raid/Dockerfile
-      additional_contexts:
-        core_git: ${RAID_CORE_GIT_DIR:-../ckanext-auscope-core/.git}
-        composite_git: ${RAID_COMPOSITE_GIT_DIR:-../ckanext-auscope-composite/.git}
+      secrets:
+        - GIT_AUTH_TOKEN
     command: ["/srv/app/start_ckan_development.sh"]
     environment:
       CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
@@ -81,3 +80,7 @@ volumes:
   ckan_storage:
   pg_data:
   solr_data:
+
+secrets:
+  GIT_AUTH_TOKEN:
+    environment: GIT_AUTH_TOKEN

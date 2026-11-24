@@ -61,10 +61,9 @@ uses its own Compose files and `.env`.
 
 Open [Create Research Activity](http://localhost:5012/raid/new) after signing
 in. Use the Core development override above to exercise local Core changes.
-The image still pins the prior Core revision, so running the image alone uses
-the original Scheming field layout until the Core pin is updated. The RAiD
-adapter checks for the shared helper and delegates to Scheming when the
-helper or group configuration is absent.
+The standard image includes the shared form groups. The RAiD adapter checks
+for the shared helper and delegates to Scheming when the helper or group
+configuration is absent.
 
 RAiD's `raid.yaml` supplies the section IDs, display order, field membership
 and opening states. About the research activity and Contributors start open.
@@ -111,7 +110,7 @@ adapters still need their own stack and browser parity checks.
 
 ## Phase 2D shared form page UI
 
-RAiD opts in on create and edit when the local Core checkout exposes
+RAiD opts in on create and edit when the installed Core exposes
 `auscope_core_form_page_available`. Create shows one research activity
 metadata stage. Edit shows the existing management links and actions.
 RAiD uses the CKAN form action blocks for the buttons, their submit values and
@@ -121,9 +120,8 @@ resource-free submission and Scheming validation use the existing paths.
 Open [Create Research Activity](http://localhost:5012/raid/new) on the local
 RAiD stack after signing in. For edit, open an existing activity from
 [Research Activities](http://localhost:5012/raid/) and select **Manage**. The
-edit route is `/raid/edit/<name>`. The local editable Core override above
-enables both Phase 2C and Phase 2D. With the pinned Core wheel, RAiD uses the
-original Scheming form presentation.
+edit route is `/raid/edit/<name>`. The pinned Core wheel enables both the
+shared form groups and the shared form page in the standard stack.
 
 ### Reference implementations
 
@@ -167,10 +165,8 @@ workflow scripts stay in the consumer extensions.
 
 The Core suite used `ckan_test` and its dedicated Solr service. The RAiD
 submission tests and Composite fixture ran against separate disposable
-Compose projects. Use `docker-compose.raid.core-dev.yml` alongside
-`docker-compose.raid.yml` for the opt-in registry tests. Use both files
-with `docker-compose.raid.composite-test.yml` for the Composite fallback
-check with the newer Core installed.
+Compose projects. At the time, the grouping and form page tests used
+`docker-compose.raid.core-dev.yml` to load the candidate Core revision.
 
 The Edge before-and-after screenshots for create and edit are in
 `%TEMP%\raid-phase-2d` at 1200 and 390 px. The edit comparison used the
@@ -197,22 +193,18 @@ Composite's browser form retains API-only keys on surviving dataset rows.
 Remove the row to remove its attached metadata. If the stored row changes
 while its form is open, a stale row reference is rejected. The form should be
 reloaded before editing the current values. Deployment should use a stable
-CKAN secret across its workers. Checkout-free packaging, pinned wheel
-integration, and production deployment verification remain Phase 2G work.
+CKAN secret across its workers.
 
 ## Production-base image
 
 From the application repository root, build with the production runtime base.
-The Dockerfile packages RAiD from the application checkout and archives the
-exact Core and Composite commits from their Git directories. The Core pin is
-`085ebf36b8d7e89cbbf09b33f67fb7e675fe859c`, which contains the ROR implementation.
-To move the pin, update the commit in `ckan/raid/Dockerfile` and make sure the
-build's Core Git directory contains it.
+The Dockerfile packages RAiD from the application checkout and fetches Core
+and Composite at their pinned GitHub commits. Set `GIT_AUTH_TOKEN` in your
+shell to a GitHub token with read access to the Composite repository.
 
 ```sh
 docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
-  --build-context core_git=../ckanext-auscope-core/.git \
-  --build-context composite_git=../ckanext-auscope-composite/.git \
+  --secret id=GIT_AUTH_TOKEN \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
 
@@ -225,7 +217,7 @@ production environment's `CKAN__PLUGINS`.
 From the application repo, use the following PowerShell commands with
 installed Docker, uv and Edge. The test project has its own database and
 search index. Set `PLAYWRIGHT_BROWSER_PATH` to another Chromium executable
-when appropriate.
+when appropriate. Set the build secret as described above before building.
 
 ```powershell
 $env:RAID_CKAN_PORT = '5014'
@@ -244,6 +236,32 @@ docker compose @raidTestStack down
 
 For the separate Composite fixture tests, use the
 [Composite test stack](raid-composite.md#integration-fixture).
+
+## Shared pin verification on 2026-11-24
+
+Both pins matched their GitHub `main` branches. Core adds shared form groups
+and the form page layout. Composite preserves API-only metadata attached to
+retained rows during browser edits and uses CKAN's NAVL validator dispatch.
+Both extensions still declare Python 3.10 or later and no package dependencies.
+
+The CKAN 2.12.1 development image ran on Python 3.14.10 with Core, Composite
+and RAiD imported from `site-packages`. The authenticated Docker and Compose
+builds and the production-base build passed. `pip check` passed on both bases.
+A separate Compose rebuild used an exported RAiD tree with no sibling
+repositories. The installed Core, Composite and Scheming source and asset
+hashes matched the first build.
+
+| Check | Result |
+| --- | --- |
+| RAiD Action API and headless Edge | 40 passed, including grouped create and edit, repeating fields, permissions and API-only metadata preservation |
+| RAiD validator tests | 68 passed in the standard image |
+| Composite fixture API and headless Edge | 5 passed after narrowing the conditional URL test selector to the visible control |
+| ROR lookup | Live search returned Curtin University. The browser suite also exercised selection and outage handling. |
+
+An anonymous build stopped at the private Composite repository. BuildKit
+needs a token with repository read access. The independent builds produced
+different image and wheel digests. Base image tags and build tooling are
+still resolved at build time.
 
 ## Phase 2B verification
 

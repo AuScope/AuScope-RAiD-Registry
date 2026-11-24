@@ -8,7 +8,7 @@ The RAiD development stack runs CKAN 2.12.1 on Python 3.14 with PostgreSQL, Solr
 
 ## Run locally
 
-Install Docker with the Compose V2 plugin and set up the sibling [AuScope Composite](docs/raid-composite.md#build-and-configuration) and [AuScope Core](https://github.com/AuScope/ckanext-auscope-core) clones. Their Git directories must contain the pinned commits below. From the repository root, copy the environment template if you haven't already. Keep the development values local.
+Install Docker with the Compose V2 plugin. For image builds, set `GIT_AUTH_TOKEN` in your shell to a GitHub token with read access to the private AuScope Composite repository. Compose passes it to BuildKit as a build secret. The build fetches both pinned revisions from GitHub. From the repository root, copy the environment template if you haven't already. Keep the development values local.
 
 ```sh
 cp .env.raid.example .env.raid
@@ -25,8 +25,7 @@ Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first 
 | `RAID_ADMIN_NAME` | Initial CKAN sysadmin username. Defaults to `raid_admin`. |
 | `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
 | `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
-| `RAID_COMPOSITE_GIT_DIR` | Git directory containing the pinned Composite commit. Defaults to `../ckanext-auscope-composite/.git`. |
-| `RAID_CORE_GIT_DIR` | Git directory containing the pinned Core commit for image builds. Defaults to `../ckanext-auscope-core/.git`. |
+| `GIT_AUTH_TOKEN` | Build secret with read access to `AuScope/ckanext-auscope-composite`. Set it through your shell or CI secret store. |
 | `RAID_CORE_SOURCE_DIR` | Core checkout to bind-mount with the optional development override. Defaults to `../ckanext-auscope-core`. |
 
 Set database passwords before the first startup. PostgreSQL creates its accounts when the development volume is empty. The commands specify the RAiD project and environment file so the legacy `.env`, containers and volumes can be used independently. The RAiD project owns its CKAN storage, PostgreSQL data and Solr index. Backend services are reachable over the Compose network.
@@ -59,12 +58,12 @@ Expect CKAN version `2.12.1`, enabled `auscope_core`, `auscope_composite`, `ausc
 | PostgreSQL | `postgres:17.10-alpine` |
 | Solr | `ckan/ckan-solr:2.12-solr9.9` |
 | Redis | `redis:7.4.12-alpine` |
-| AuScope Core | `085ebf36b8d7e89cbbf09b33f67fb7e675fe859c` |
-| AuScope Composite 0.1.0 | `6975c935d0134ca10f05af3fd696f690b045ec0b` |
+| AuScope Core | `670b432f4ff3f4e5389c99393ea7d7c53b33c608` |
+| AuScope Composite 0.1.0 | `2b62536825580ff6a49fc1364d13719710e8a688` |
 | CKAN Scheming 3.1.0 | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
 | Python dependencies added by Scheming | `ckanapi==4.11`, `docopt==0.6.2` |
 
-The CKAN image builds wheels from the Core and Composite commits pinned in [ckan/raid/Dockerfile](ckan/raid/Dockerfile), the Scheming revision in [ckan/raid/requirements.txt](ckan/raid/requirements.txt), and `ckan/src/ckanext-auscope-raid`. Compose enables `auscope_core`, `auscope_composite`, `auscope_raid`, `scheming_datasets`, `image_view`, `text_view` and `envvars`. Scheming loads its built-in and Composite presets and the packaged RAiD schema. The official CKAN image supplies initialization and the development server. RAiD uses its own session and remember-me cookie names so it can share the localhost hostname with the legacy stack. The PostgreSQL image reuses the repository's CKAN database initialization script and normalizes its line endings during the build.
+The CKAN image builds wheels from the Core and Scheming commits pinned in [ckan/raid/requirements.txt](ckan/raid/requirements.txt), the Composite commit in [ckan/raid/Dockerfile](ckan/raid/Dockerfile), and `ckan/src/ckanext-auscope-raid`. Compose enables `auscope_core`, `auscope_composite`, `auscope_raid`, `scheming_datasets`, `image_view`, `text_view` and `envvars`. Scheming loads its built-in and Composite presets and the packaged RAiD schema. The official CKAN image supplies initialization and the development server. RAiD uses its own session and remember-me cookie names so it can share the localhost hostname with the legacy stack. The PostgreSQL image reuses the repository's CKAN database initialization script and normalizes its line endings during the build.
 
 See the [RAiD extension guide](docs/raid-extension.md) for testing and pinned image builds and [Composite integration](docs/raid-composite.md) for the optional regression schema.
 

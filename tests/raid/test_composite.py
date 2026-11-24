@@ -191,7 +191,7 @@ def test_browser_create_edit_and_remove(api, browser, dataset_payload, organizat
     second.fill("Browser second")
     links.get_by_role("button", name="Add Reference link", exact=True).click()
     kind = page.locator('[name="test_links-1-kind"]')
-    address = page.locator('[name="test_links-1-address"]')
+    address = page.locator("#field-test_links-1-address")
     expect(address).to_be_hidden()
     kind.select_option("external")
     expect(address).to_be_visible()

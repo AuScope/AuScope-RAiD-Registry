@@ -4,15 +4,10 @@ FROM ckan/ckan-dev:2.12.1 AS wheels
 
 USER root
 COPY raid/requirements.txt /tmp/raid-requirements.txt
-RUN --mount=type=bind,from=core_git,target=/mnt/core-git \
-    --mount=type=bind,from=composite_git,target=/mnt/composite-git \
-    mkdir /tmp/core /tmp/composite && \
-    git --git-dir=/mnt/core-git archive 085ebf36b8d7e89cbbf09b33f67fb7e675fe859c -o /tmp/core.tar && \
-    tar -xf /tmp/core.tar -C /tmp/core && \
-    git --git-dir=/mnt/composite-git archive 6975c935d0134ca10f05af3fd696f690b045ec0b -o /tmp/composite.tar && \
-    tar -xf /tmp/composite.tar -C /tmp/composite && \
-    python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels \
-        -r /tmp/raid-requirements.txt /tmp/composite /tmp/core
+# BuildKit uses GIT_AUTH_TOKEN for the private Composite checkout.
+ADD https://github.com/AuScope/ckanext-auscope-composite.git#2b62536825580ff6a49fc1364d13719710e8a688 /tmp/composite/
+RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels \
+    -r /tmp/raid-requirements.txt /tmp/composite
 
 COPY src/ckanext-auscope-raid/ /tmp/raid-source/
 RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels /tmp/raid-source
