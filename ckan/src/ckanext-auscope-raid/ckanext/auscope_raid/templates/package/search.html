@@ -1,0 +1,13 @@
+{% ckan_extends %}
+
+{% block subtitle %}
+  {% if dataset_type == 'raid' %}{{ _('Research Activities') }}{% else %}{{ super() }}{% endif %}
+{% endblock %}
+
+{% block breadcrumb_content %}
+  {% if dataset_type == 'raid' %}
+    <li class="active">{{ h.nav_link(_('Research Activities'), named_route='raid.search') }}</li>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

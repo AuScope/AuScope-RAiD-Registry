@@ -1,0 +1,5 @@
+{% ckan_extends %}
+
+{% block subtitle %}
+  {% if dataset_type == 'raid' %}{{ _('Edit Research Activity') }}{% else %}{{ super() }}{% endif %}
+{% endblock %}

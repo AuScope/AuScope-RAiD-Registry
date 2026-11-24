@@ -1,0 +1,14 @@
+{% ckan_extends %}
+
+{% block subtitle %}
+  {% if dataset_type == 'raid' %}{{ _('Research Activities') }}{% else %}{{ super() }}{% endif %}
+{% endblock %}
+
+{% block breadcrumb_content %}
+  {% if dataset_type == 'raid' and not pkg %}
+    <li>{% link_for _('Research Activities'), named_route='raid.search' %}</li>
+    <li class="active">{% link_for _('Create Research Activity'), named_route='raid.new' %}</li>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

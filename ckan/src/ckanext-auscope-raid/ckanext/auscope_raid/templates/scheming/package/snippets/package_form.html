@@ -14,7 +14,7 @@
 
 {% block save_button_text %}
   {% if dataset_type == 'raid' and form_style != 'edit' and not h.raid_requires_resources() %}
-    {{ _('Create research activity') }}
+    {{ _('Create Research Activity') }}
   {% else %}
     {{ super() }}
   {% endif %}

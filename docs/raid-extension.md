@@ -10,17 +10,65 @@ docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.
 docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --no-build --no-deps --wait ckan
 ```
 
+## Develop Core against RAiD
+
+From the RAiD repository root, use your existing `.env.raid` and the sibling
+`../ckanext-auscope-core` checkout. Set `RAID_CORE_SOURCE_DIR` in `.env.raid`
+or your shell if the checkout is elsewhere. The development override mounts
+the checkout read-write because setuptools writes generated package metadata
+there. The startup command installs Core in editable mode, checks the plugin's
+import path, then runs CKAN as `ckan`.
+
+In PowerShell, start a fresh stack with the override:
+
+```powershell
+$raid = @('-p', 'auscope-raid-bootstrap', '--env-file', '.env.raid', '-f', 'docker-compose.raid.yml')
+$raidCore = $raid + @('-f', 'docker-compose.raid.core-dev.yml')
+docker compose @raidCore up -d --build --wait --wait-timeout 240
+```
+
+If the RAiD stack is already running and its image is built, enable the
+override by recreating just CKAN:
+
+```powershell
+docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ckan
+```
+
+Verify the import and visit `http://localhost:5012/raid` (or your `RAID_CKAN_PORT`):
+
+```powershell
+docker compose @raidCore exec -T --user ckan ckan python -c "import ckanext.auscope_core.plugin as plugin; print(plugin.__file__)"
+```
+
+Expect `/srv/app/src_extensions/ckanext-auscope-core/ckanext/auscope_core/plugin.py`.
+The startup logs also report the path as `RAiD Core source`.
+
+| What changed | What to run |
+| --- | --- |
+| Core Python, templates, or assets | `docker compose @raidCore restart ckan` for a deterministic reload, then refresh the browser. The bind mount already has the edits. |
+| Core entry points, package metadata, or added runtime dependencies | `docker compose @raidCore restart ckan`. Startup re-runs the editable install and reads `requirements.txt` and package metadata. |
+| Removed or rolled-back dependencies, or a different Core mount path | `docker compose @raidCore up -d --no-build --no-deps --force-recreate --wait --wait-timeout 240 ckan` to start CKAN with a fresh container layer. |
+| RAiD extension source, Dockerfile, CKAN base, build tooling, or image dependency pins | `docker compose @raidCore build ckan`, then `docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ckan`. |
+
+Check readiness after a restart with `docker compose @raidCore ps ckan` and
+inspect startup with `docker compose @raidCore logs --tail 60 ckan`. Return to
+the pinned wheel with
+`docker compose @raid up -d --no-build --no-deps --wait --wait-timeout 240 ckan`.
+These commands use the existing RAiD project and its named volumes. PIDINST
+uses its own Compose files and `.env`.
+
 ## Production-base image
 
 From the application repository root, build with the production runtime base.
-The Dockerfile packages RAiD from the application checkout and Core from the
-external source context. Use a Core checkout that includes the ROR changes.
-Set the Composite context to its Git directory so the build can archive the
-pinned revision. For a reproducible build, record the exact Core source revision.
+The Dockerfile packages RAiD from the application checkout and archives the
+exact Core and Composite commits from their Git directories. The Core pin is
+`085ebf36b8d7e89cbbf09b33f67fb7e675fe859c`, which contains the ROR implementation.
+To move the pin, update the commit in `ckan/raid/Dockerfile` and make sure the
+build's Core Git directory contains it.
 
 ```sh
 docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
-  --build-context core_source=../ckanext-auscope-core \
+  --build-context core_git=../ckanext-auscope-core/.git \
   --build-context composite_git=../ckanext-auscope-composite/.git \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```

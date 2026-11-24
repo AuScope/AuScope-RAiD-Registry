@@ -1,0 +1,28 @@
+services:
+  ckan:
+    # Install into the image's Python environment, then run CKAN as its usual user.
+    user: root
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        core=/srv/app/src_extensions/ckanext-auscope-core
+        python -m pip install --no-cache-dir --no-build-isolation -r "$$core/requirements.txt" -e "$$core"
+        setpriv --reuid=ckan --regid=ckan-sys --init-groups python -c '
+        import sys
+        from pathlib import Path
+        import ckanext.auscope_core.plugin as plugin
+
+        path = Path(plugin.__file__).resolve()
+        if not path.is_relative_to(Path(sys.argv[1]).resolve()):
+            raise SystemExit(f"Expected Core under {sys.argv[1]}, imported {path}")
+        print(f"RAiD Core source: {path}")
+        ' "$$core"
+        exec setpriv --reuid=ckan --regid=ckan-sys --init-groups "$$@"
+      - core-dev
+    volumes:
+      - type: bind
+        source: ${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}
+        target: /srv/app/src_extensions/ckanext-auscope-core
+        bind:
+          create_host_path: false

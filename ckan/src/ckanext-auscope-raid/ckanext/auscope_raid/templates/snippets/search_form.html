@@ -1,0 +1,16 @@
+{% ckan_extends %}
+
+{% block search_title %}
+  {% if type == 'raid' and not error %}
+    {% set number = h.localised_number(count) %}
+    <h1>
+      {% if query %}
+        {% trans count=count %}{{ number }} research activity found for "{{ query }}"{% pluralize %}{{ number }} research activities found for "{{ query }}"{% endtrans %}
+      {% else %}
+        {% trans count=count %}{{ number }} research activity found{% pluralize %}{{ number }} research activities found{% endtrans %}
+      {% endif %}
+    </h1>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

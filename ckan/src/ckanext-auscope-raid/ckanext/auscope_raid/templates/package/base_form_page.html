@@ -1,0 +1,14 @@
+{% ckan_extends %}
+
+{% block info_module %}
+  {% if dataset_type == 'raid' %}
+    <section class="module module-narrow module-shallow">
+      <h2 class="module-heading"><i class="fa fa-info-circle" aria-hidden="true"></i> {{ _('About Research Activities') }}</h2>
+      <div class="module-content">
+        <p>{{ _('Use this form to describe a research activity, its contributors, and related research outputs.') }}</p>
+      </div>
+    </section>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

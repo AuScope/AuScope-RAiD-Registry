@@ -4,14 +4,15 @@ FROM ckan/ckan-dev:2.12.1 AS wheels
 
 USER root
 COPY raid/requirements.txt /tmp/raid-requirements.txt
-COPY --from=core_source /pyproject.toml /setup.py /setup.cfg /MANIFEST.in /README.md /requirements.txt /tmp/core-source/
-COPY --from=core_source /ckanext /tmp/core-source/ckanext
-RUN --mount=type=bind,from=composite_git,target=/mnt/composite-git \
-    mkdir /tmp/composite && \
+RUN --mount=type=bind,from=core_git,target=/mnt/core-git \
+    --mount=type=bind,from=composite_git,target=/mnt/composite-git \
+    mkdir /tmp/core /tmp/composite && \
+    git --git-dir=/mnt/core-git archive 085ebf36b8d7e89cbbf09b33f67fb7e675fe859c -o /tmp/core.tar && \
+    tar -xf /tmp/core.tar -C /tmp/core && \
     git --git-dir=/mnt/composite-git archive 6975c935d0134ca10f05af3fd696f690b045ec0b -o /tmp/composite.tar && \
     tar -xf /tmp/composite.tar -C /tmp/composite && \
     python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels \
-        -r /tmp/raid-requirements.txt /tmp/composite /tmp/core-source
+        -r /tmp/raid-requirements.txt /tmp/composite /tmp/core
 
 COPY src/ckanext-auscope-raid/ /tmp/raid-source/
 RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels /tmp/raid-source

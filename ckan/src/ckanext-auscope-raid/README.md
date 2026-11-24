@@ -30,6 +30,13 @@ created without uploading a resource. See the
 [extension guide](../../../docs/raid-extension.md#production-base-image) for
 the production-base Docker build.
 
+The registry's Research Activities navigation opens `/raid/`. Users with CKAN
+creation permission can open the Scheming form at `/raid/new`. When `raid` is
+the sole registered package type, legacy search and create links under
+`/dataset` redirect to their RAiD equivalents. The legacy create URL rejects
+submissions. Action API clients can use `package_create` with `type: raid` or
+omit `type`. Requests for other types are rejected in a RAiD-only registry.
+
 ## Metadata mapping
 
 The fields use the [RAiD core metadata documentation](https://metadata.raid.org/en/latest/core/core.html)

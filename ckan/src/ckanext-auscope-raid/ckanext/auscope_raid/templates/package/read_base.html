@@ -1,0 +1,10 @@
+{% ckan_extends %}
+
+{% block content_primary_nav %}
+  {% if dataset_type == 'raid' %}
+    {{ h.build_nav_icon('raid.read', _('Research Activity'), id=pkg.name, icon='sitemap') }}
+    {{ h.build_nav_icon('raid.groups', h.humanize_entity_type('group', default_group_type, 'content tab') or _('Groups'), id=pkg.name, icon='users') }}
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}

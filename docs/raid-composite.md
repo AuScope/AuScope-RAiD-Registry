@@ -6,7 +6,7 @@ The registry installs `ckanext-auscope-composite` 0.1.0 and enables its
 | Dependency | Revision or version |
 | --- | --- |
 | AuScope Composite | `6975c935d0134ca10f05af3fd696f690b045ec0b` |
-| AuScope Core | `102a5d90781f55d5fed775eddee26cb8a7e43da7` |
+| AuScope Core | `085ebf36b8d7e89cbbf09b33f67fb7e675fe859c` |
 | CKAN Scheming 3.1.0 | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
 | CKAN and Python verified | CKAN 2.12.1, Python 3.14.10 |
 
@@ -17,7 +17,8 @@ Docker build reads the pinned commit from that clone's Git directory. The
 checked-out branch and working files can vary. Set `RAID_COMPOSITE_GIT_DIR` in
 the shell or in `.env.raid` to point Compose at another Git directory containing
 the commit. The builder creates wheels, and the runtime image installs them.
-The Git directory stays on the build side.
+The Git directories for Composite and Core stay on the build side. The stack
+also needs the sibling Core clone described in the [RAiD setup](../README.md#run-locally).
 
 ```sh
 git clone https://github.com/AuScope/ckanext-auscope-composite.git ../ckanext-auscope-composite

@@ -7,8 +7,9 @@ services:
       context: ckan
       dockerfile: raid/Dockerfile
       additional_contexts:
-        core_source: ${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}
+        core_git: ${RAID_CORE_GIT_DIR:-../ckanext-auscope-core/.git}
         composite_git: ${RAID_COMPOSITE_GIT_DIR:-../ckanext-auscope-composite/.git}
+    command: ["/srv/app/start_ckan_development.sh"]
     environment:
       CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
       CKAN__SITE_TITLE: AuScope RAiD Registry

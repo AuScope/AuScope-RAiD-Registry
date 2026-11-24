@@ -137,6 +137,72 @@ def test_action_api_round_trip_update_and_search(clients, record):
     }
 
 
+def test_research_activity_routes_and_action_permissions(runtime, clients, record):
+    admin, anonymous = clients
+    slug = record["name"]
+    username = f"outsider-{uuid4().hex[:12]}"
+    other_user = result(admin, "user_create", {
+        "name": username,
+        "email": f"{username}@example.test",
+        "password": uuid4().hex,
+    })
+    token = result(admin, "api_token_create", {"user": other_user["name"], "name": "workflow"})["token"]
+    outsider = runtime.request.new_context(base_url=URL, extra_http_headers={"Authorization": token})
+    try:
+        for client in (anonymous, outsider):
+            assert client.get("/raid/new").status == 403
+            assert client.get("/dataset/new").status == 403
+            assert action(client, "package_create", record).status == 403
+
+        legacy_search = anonymous.get(f"/dataset?q={slug}&sort=title_string+asc", max_redirects=0)
+        assert legacy_search.status == 302
+        assert legacy_search.headers["location"].endswith(f"/raid/?q={slug}&sort=title_string+asc")
+        legacy_create = admin.get(f'/dataset/new?group={record["owner_org"]}', max_redirects=0)
+        assert legacy_create.status == 302
+        assert legacy_create.headers["location"].endswith(f'/raid/new?group={record["owner_org"]}')
+        assert admin.post("/dataset/new", form={"name": slug, "title": record["title"]}).status == 405
+        assert action(admin, "package_show", {"id": slug}).status == 404
+
+        for unsupported in ("dataset", "unsupported"):
+            assert "type" in errors(admin, "package_create", {**record, "type": unsupported})
+        implicit_type = {key: value for key, value in record.items() if key != "type"}
+        created = result(admin, "package_create", implicit_type)
+        assert created["type"] == "raid"
+
+        for route in (f"/raid/{slug}", f"/dataset/{slug}", f"/raid/{created['id']}"):
+            page = anonymous.get(route)
+            assert page.ok and record["title"] in page.text()
+        assert slug in anonymous.get(f"/raid/?q={slug}").text()
+        for client in (anonymous, outsider):
+            for prefix in ("/raid/edit/", "/dataset/edit/"):
+                assert client.get(prefix + slug).status == 403
+            assert action(client, "package_update", created).status == 403
+            assert action(client, "package_patch", {"id": slug, "title": "Forbidden"}).status == 403
+
+        result(admin, "package_patch", {"id": slug, "private": True})
+        for client in (anonymous, outsider):
+            assert client.get(f"/raid/{slug}").status == 404
+            assert client.get(f"/dataset/{slug}").status == 404
+            assert action(client, "package_show", {"id": slug}).status == 403
+            assert f'href="/raid/{slug}"' not in client.get(f"/raid/?q={slug}").text()
+            assert result(client, "package_search", {"fq": f"name:{slug}"})["count"] == 0
+        for prefix in ("/raid/edit/", "/dataset/edit/"):
+            assert 'id="field-raid_start_date"' in admin.get(prefix + slug).text()
+
+        result(admin, "organization_member_create", {
+            "id": record["owner_org"], "username": other_user["name"], "role": "editor",
+        })
+        assert outsider.get("/raid/new").ok
+        assert result(outsider, "package_patch", {"id": slug, "notes": "Updated by editor"})[
+            "notes"
+        ] == "Updated by editor"
+        assert result(outsider, "package_create", {
+            **record, "name": f"raid-{uuid4().hex[:12]}",
+        })["type"] == "raid"
+    finally:
+        outsider.dispose()
+
+
 def test_active_record_validation(clients, record):
     admin, _ = clients
     invalid = errors(admin, "package_create", {
@@ -468,8 +534,18 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
         page.get_by_role("button", name="Login", exact=True).click()
         expect(page.locator(".account.authed")).to_be_visible()
-        page.goto("/raid/new")
+        page.goto("/")
+        expect(page.locator("form.site-search")).to_have_attribute("action", "/raid/")
+        expect(page.locator("form.search-form")).to_have_attribute("action", "/raid/")
+        page.locator(".main-navbar").get_by_role("link", name="Research Activities").click()
+        expect(page).to_have_url(f"{URL}/raid/")
+        page.get_by_role("link", name="Create Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/new")
+        expect(page).to_have_title("Create Research Activity - AuScope RAiD Registry")
+        expect(page.locator("#field-raid_start_date")).to_be_visible()
+        expect(page.locator(".slug-preview")).to_be_visible()
         page.locator("#field-title").fill(record["name"])
+        expect(page.locator("#field-name")).to_have_value(record["name"])
         page.locator("#field-organizations").select_option(organization["id"])
         access = page.locator("#field-raid_access_type")
         expiry = page.locator("#field-raid_embargo_expiry")
@@ -532,11 +608,14 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
+        expect(page.get_by_role("link", name="Research Activity", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name=ORCID)).to_be_visible()
         expect(page.get_by_role("link", name=DOI + "10.1000/browser")).to_be_visible()
         expect(page.get_by_text("Input, Output", exact=True)).to_be_visible()
 
         page.goto(f'/raid/edit/{record["name"]}')
+        expect(page).to_have_title("Edit Research Activity - AuScope RAiD Registry")
+        expect(page.get_by_role("button", name="Update Research Activity")).to_be_visible()
         titles.locator("[data-composite-remove]").first.click()
         expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
         expect(page.locator('[name="raid_titles-1-language"]')).to_have_value("deu")
