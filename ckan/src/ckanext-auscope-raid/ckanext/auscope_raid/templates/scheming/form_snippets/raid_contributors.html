@@ -1,0 +1,8 @@
+{% asset 'auscope_raid/contributors' %}
+{% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+    field=field, data=data, errors=errors %}
+
+{# Submit an empty row so removing every position is distinguishable from API omission. #}
+<input type="hidden" name="{{ field.position_history.field_name }}-0-id" value="">
+{% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+    field=field.position_history, data=h.raid_contributor_position_form_data(field, data), errors=errors %}

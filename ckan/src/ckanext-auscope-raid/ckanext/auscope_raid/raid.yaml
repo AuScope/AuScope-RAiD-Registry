@@ -143,8 +143,42 @@ dataset_fields:
     label: Contributors
     row_label: Contributor
     preset: composite_repeating
+    validators: raid_contributors
+    form_snippet: scheming/form_snippets/raid_contributors.html
     form_blanks: 0
     help_text: Flag at least one contributor as project leader and one as project contact. The same person may be both.
+    position_history:
+      field_name: raid_contributor_positions
+      label: Contributor position history
+      row_label: Position
+      form_blanks: 0
+      help_text: Add each position period here. Use the same ORCID or ISNI URL as in the contributor row above.
+      subfields:
+        - field_name: contributor
+          label: Contributor ORCID or ISNI URL
+          required: true
+          form_input_type: url
+          validators: raid_contributor_id
+        - field_name: id
+          label: Project position
+          required: true
+          choices: &contributor_position_choices
+            - value: https://vocabulary.raid.org/contributor.position.schema/307
+              label: Principal or Chief Investigator
+            - value: https://vocabulary.raid.org/contributor.position.schema/308
+              label: Co-investigator or Collaborator
+            - value: https://vocabulary.raid.org/contributor.position.schema/309
+              label: Partner Investigator
+            - value: https://vocabulary.raid.org/contributor.position.schema/310
+              label: Consultant
+            - value: https://vocabulary.raid.org/contributor.position.schema/311
+              label: Other Participant
+        - field_name: startDate
+          label: Position start date
+          help_text: Required for new positions. Use YYYY, YYYY-MM or YYYY-MM-DD.
+        - field_name: endDate
+          label: Position end date
+          help_text: Use YYYY, YYYY-MM or YYYY-MM-DD. Leave blank for an ongoing position.
     subfields:
       - field_name: id
         label: ORCID or ISNI URL
@@ -153,27 +187,18 @@ dataset_fields:
         display_snippet: URL
         validators: raid_contributor_id
       - field_name: position
-        label: Project position
-        required: true
-        choices:
-          - value: https://vocabulary.raid.org/contributor.position.schema/307
-            label: Principal or Chief Investigator
-          - value: https://vocabulary.raid.org/contributor.position.schema/308
-            label: Co-investigator or Collaborator
-          - value: https://vocabulary.raid.org/contributor.position.schema/309
-            label: Partner Investigator
-          - value: https://vocabulary.raid.org/contributor.position.schema/310
-            label: Consultant
-          - value: https://vocabulary.raid.org/contributor.position.schema/311
-            label: Other Participant
+        label: Position history
+        choices: *contributor_position_choices
+        form_snippet: null
+        display_snippet: raid_contributor_positions.html
       - field_name: position_start
         label: Position start date
-        validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+        form_snippet: null
+        display_snippet: null
       - field_name: position_end
         label: Position end date
-        validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD
+        form_snippet: null
+        display_snippet: null
       - field_name: leader
         label: Project leader
         choices:

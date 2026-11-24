@@ -1,0 +1,5 @@
+[data-module-field-name="raid_contributors"] [data-composite-subfield="position"],
+[data-module-field-name="raid_contributors"] [data-composite-subfield="position_start"],
+[data-module-field-name="raid_contributors"] [data-composite-subfield="position_end"] {
+  display: none;
+}

@@ -5,3 +5,8 @@ access:
   extra:
     preload:
       - base/main
+
+contributors:
+  contents:
+    - raid-contributors.css
+  output: auscope_raid/%(version)s-raid-contributors.css

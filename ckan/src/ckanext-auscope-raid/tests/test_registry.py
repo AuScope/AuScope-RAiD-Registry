@@ -12,6 +12,8 @@ pytestmark = pytest.mark.skipif(not URL, reason="Set RAID_TEST_URL for registry 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
 EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
 POSITION = "https://vocabulary.raid.org/contributor.position.schema/307"
+COLLABORATOR = "https://vocabulary.raid.org/contributor.position.schema/308"
+POSITION_SCHEMA = "https://vocabulary.raid.org/contributor.position.schema/305"
 SHORT = "https://vocabulary.raid.org/title.type.schema/157"
 PRIMARY = "https://vocabulary.raid.org/title.type.schema/5"
 METHODS = "https://vocabulary.raid.org/description.type.schema/8"
@@ -118,7 +120,12 @@ def test_action_api_round_trip_update_and_search(clients, record):
     record_id = created["id"]
     shown = result(anonymous, "package_show", {"id": record_id})
     assert shown["raid_start_date"] == "2024-02"
-    assert json.loads(shown["raid_contributors"])[0]["roles"] == [ROLE, SECOND_ROLE]
+    contributor = json.loads(shown["raid_contributors"])[0]
+    assert contributor["roles"] == [ROLE, SECOND_ROLE]
+    assert contributor["position"] == [{
+        "id": POSITION, "schemaUri": POSITION_SCHEMA, "startDate": "2024",
+    }]
+    assert {"position_start", "position_end"}.isdisjoint(contributor)
     assert shown["raid_access_type"] == OPEN
     updated = result(admin, "package_update", {
         **record, "id": record_id, "raid_titles": json.dumps([
@@ -135,6 +142,49 @@ def test_action_api_round_trip_update_and_search(clients, record):
     assert action(anonymous, "package_patch", {"id": record_id, "title": "Changed"}).status in {
         401, 403, 404,
     }
+
+
+def test_action_api_contributor_position_history(clients, record):
+    admin, anonymous = clients
+    previous = {"id": COLLABORATOR, "startDate": "2022", "endDate": "2024-01"}
+    ongoing = {"id": POSITION, "schemaUri": POSITION_SCHEMA, "startDate": "2024-02"}
+    contributor = {
+        "id": ORCID, "leader": "yes", "contact": "yes", "roles": [ROLE],
+        "position": [ongoing, previous], "imported": {"source": "test"},
+    }
+    created = result(admin, "package_create", {**record, "raid_contributors": [contributor]})
+    record_id = created["id"]
+    expected = {**contributor, "position": [ongoing, {**previous, "schemaUri": POSITION_SCHEMA}]}
+    assert json.loads(created["raid_contributors"]) == [expected]
+    updated = result(admin, "package_update", {
+        **created, "raid_contributors": json.dumps([{**expected, "roles": [SECOND_ROLE]}]),
+    })
+    expected["roles"] = [SECOND_ROLE]
+    assert json.loads(updated["raid_contributors"]) == [expected]
+    patched = result(admin, "package_patch", {"id": record_id, "notes": "New description"})
+    assert json.loads(patched["raid_contributors"]) == [expected]
+    replacement = {**expected, "position": [ongoing]}
+    result(admin, "package_patch", {"id": record_id, "raid_contributors": [replacement]})
+    shown = result(anonymous, "package_show", {"id": record_id})
+    assert json.loads(shown["raid_contributors"]) == [replacement]
+
+
+@pytest.mark.parametrize(("positions", "message"), [
+    ([], "Add at least one project position"),
+    ([{"id": POSITION}], "Enter the position start date"),
+    ([{"id": POSITION, "startDate": "2024", "schemaUri": "invalid"}], "allowed project position"),
+    ([{"id": "Consultant", "startDate": "2024"}], "allowed project position"),
+    ([{"id": POSITION, "startDate": "2023-02-29"}], "Enter a valid date"),
+    ([{"id": POSITION, "startDate": "2024", "endDate": "2023"}], "end precedes its start"),
+    ([{"id": POSITION, "startDate": "2024"}] * 2, "already listed"),
+    ([{"id": POSITION, "startDate": "2024"}, {"id": COLLABORATOR, "startDate": "2025"}],
+     "periods must not overlap"),
+    ([None], "Use position objects"),
+])
+def test_action_api_rejects_invalid_position_history(clients, record, positions, message):
+    contributor = {"id": ORCID, "position": positions, "leader": "yes", "contact": "yes"}
+    invalid = errors(clients[0], "package_create", {**record, "raid_contributors": [contributor]})
+    assert message in str(invalid["raid_contributors"])
 
 
 def test_research_activity_routes_and_action_permissions(runtime, clients, record):
@@ -603,10 +653,21 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.locator("#field-raid_description_language").fill("fra")
         page.get_by_role("button", name="Add Contributor", exact=True).click()
         page.locator('[name="raid_contributors-1-id"]').fill(ORCID)
-        page.locator('[name="raid_contributors-1-position"]').select_option(POSITION)
         page.locator('[name="raid_contributors-1-leader"]').select_option("yes")
         page.locator('[name="raid_contributors-1-contact"]').select_option("yes")
         page.locator(f'[name="raid_contributors-1-roles"][value="{ROLE}"]').check()
+        positions = page.locator('[data-module-field-name="raid_contributor_positions"]')
+        add_position = positions.get_by_role("button", name="Add Position", exact=True)
+        for index, (position, start, end) in enumerate(
+            [(COLLABORATOR, "2022", "2024-04"), (POSITION, "2024-02", "")], 1,
+        ):
+            add_position.press("Enter")
+            pid = page.locator(f'[name="raid_contributor_positions-{index}-contributor"]')
+            expect(pid).to_be_focused()
+            pid.fill(ORCID)
+            page.locator(f'[name="raid_contributor_positions-{index}-id"]').select_option(position)
+            page.locator(f'[name="raid_contributor_positions-{index}-startDate"]').fill(start)
+            page.locator(f'[name="raid_contributor_positions-{index}-endDate"]').fill(end)
 
         titles = page.locator('[data-module-field-name="raid_titles"]')
         for index, label in enumerate(("Browser first title", "Browser second title"), 1):
@@ -670,12 +731,18 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.locator("#raid-form-related-objects")).to_have_attribute("open", "")
         expect(objects.get_by_text("Categories 2: Required", exact=True)).to_be_visible()
         expect(titles.get_by_text("Title 2: Primary title periods must not overlap.", exact=True)).to_be_visible()
+        expect(page.locator("#raid-form-contributors").get_by_text(
+            "Contributor 1, position 2: Position periods must not overlap.", exact=True,
+        )).to_be_visible()
+        page.locator('[name="raid_contributor_positions-1-endDate"]').fill("2024-01")
         page.locator('[name="raid_titles-2-end"]').fill("2024-01")
         objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name="Research Activity", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name=ORCID)).to_be_visible()
+        expect(page.get_by_text("Co-investigator or Collaborator (2022 – 2024-01)")).to_be_visible()
+        expect(page.get_by_text("Principal or Chief Investigator (2024-02 – Ongoing)")).to_be_visible()
         expect(page.get_by_role("link", name=DOI + "10.1000/browser")).to_be_visible()
         expect(page.get_by_text("Input, Output", exact=True)).to_be_visible()
 
@@ -700,11 +767,19 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         titles.locator("[data-composite-remove]").first.click()
         expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
         expect(page.locator('[name="raid_titles-1-language"]')).to_have_value("deu")
+        positions.locator("[data-composite-remove]").first.click()
+        expect(page.locator('[name="raid_contributor_positions-1-startDate"]')).to_have_value("2024-02")
         page.locator("#field-title").fill("Current browser title")
         page.locator('.form-actions button[name="save"]').last.click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         shown = result(clients[0], "package_show", {"id": record["name"]})
         assert shown["title"] == "Current browser title"
+        contributor = json.loads(shown["raid_contributors"])[0]
+        assert contributor["position"] == [{
+            "id": POSITION, "schemaUri": POSITION_SCHEMA, "startDate": "2024-02",
+        }]
+        assert contributor["id"] == ORCID and contributor["roles"] == [ROLE]
+        assert contributor["leader"] == contributor["contact"] == "yes"
         assert shown["raid_title_language"] == shown["raid_description_language"] == "fra"
         assert json.loads(shown["raid_titles"]) == [{
             "text": "Browser second title", "type": PRIMARY,
@@ -765,7 +840,10 @@ def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, re
         {"text": f"Title {number}", "type": SHORT, "imported": {"source": f"origin-{number}"}}
         for number in (1, 2, 3)
     ]
-    created = result(admin, "package_create", {**record, "raid_titles": titles})
+    contributor = {**record["raid_contributors"][0], "imported": {"source": "contributor import"}}
+    created = result(admin, "package_create", {
+        **record, "raid_titles": titles, "raid_contributors": [contributor],
+    })
     browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
     try:
         page = browser.new_page(base_url=URL)
@@ -794,6 +872,7 @@ def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, re
         page.get_by_role("button", name="Update Research Activity").click()
         expect(page.get_by_text("Edited title", exact=True)).to_be_visible()
         saved = result(admin, "package_show", {"id": created["id"]})
+        assert json.loads(saved["raid_contributors"]) == json.loads(created["raid_contributors"])
         assert json.loads(saved["raid_titles"]) == [
             {**titles[0], "start": "", "end": "", "language": ""},
             {**titles[2], "text": "Edited title", "start": "", "end": "", "language": ""},

@@ -2,6 +2,7 @@
 
 import ckan.plugins as plugins
 import ckan.plugins.toolkit as toolkit
+from ckanext.auscope_composite.helpers import composite_repeating_get_value_dict_list
 
 from ckanext.auscope_raid import validators
 
@@ -23,6 +24,8 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
         return {
             "raid_requires_resources": raid_requires_resources,
             "raid_ror_url": raid_ror_url,
+            "raid_contributor_positions": validators.contributor_positions,
+            "raid_contributor_position_form_data": raid_contributor_position_form_data,
             "humanize_entity_type": humanize_entity_type,
         }
 
@@ -43,6 +46,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_date": validators.activity_date,
             "raid_embargo_date": validators.embargo_date,
             "raid_contributor_id": validators.contributor_id,
+            "raid_contributors": validators.contributors,
             "raid_roles": validators.choice_list,
             "raid_choice_list": validators.choice_list,
             "raid_organisation_id": validators.organisation_id,
@@ -60,6 +64,21 @@ def raid_ror_url(value):
         return validators.organisation_id(value)
     except toolkit.Invalid:
         return None
+
+
+def raid_contributor_position_form_data(field, data):
+    history_name = field["position_history"]["field_name"]
+    marker = f"{history_name}-0-id"
+    if marker in data:
+        return {name: value for name, value in data.items() if name != marker}
+    contributors = composite_repeating_get_value_dict_list(
+        field["field_name"], field["subfields"], data, 0,
+    )
+    return {history_name: [
+        dict(position, contributor=contributor.get("id"))
+        for contributor in contributors
+        for position in validators.contributor_positions(contributor)
+    ]}
 
 
 def raid_only():

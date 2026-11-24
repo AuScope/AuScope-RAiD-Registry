@@ -57,6 +57,50 @@ def test_invalid_activity_date(value):
         v.activity_date(value)
 
 
+POSITION = "https://vocabulary.raid.org/contributor.position.schema/307"
+COLLABORATOR = "https://vocabulary.raid.org/contributor.position.schema/308"
+
+
+@pytest.mark.parametrize(("first_end", "second_start", "overlap"), [
+    ("2024-01", "2024-02", False),
+    ("2024-02-01", "2024-02-01", False),
+    ("2024", "2024-02", False),
+    ("2024-02", "2024-01", True),
+    ("", "2024", True),
+])
+def test_position_overlap_uses_date_precision(first_end, second_start, overlap):
+    first = {"id": POSITION, "startDate": "2023", "endDate": first_end}
+    second = {"id": COLLABORATOR, "startDate": second_start}
+    errors = []
+    # Submit in reverse chronological order.
+    rows = v._check_position_history(
+        [second, first], (POSITION, COLLABORATOR), set(),
+        lambda row, message: errors.append((row, message)),
+    )
+    assert bool(errors) is overlap
+    if overlap:
+        assert errors == [(2, "Position periods must not overlap.")]
+    assert rows[0]["startDate"] == second_start
+    assert rows[0]["schemaUri"] == v.POSITION_SCHEMA
+    assert rows[1].get("endDate", "") == first_end
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_only_saved_undated_position_is_grandfathered(saved):
+    errors = []
+    rows = v._check_position_history(
+        [{"id": POSITION, "endDate": "2025"}], (POSITION,),
+        {(POSITION, "2025")} if saved else set(),
+        lambda row, message: errors.append((row, message)),
+    )
+    if saved:
+        assert errors == []
+        assert rows == [{"id": POSITION, "schemaUri": v.POSITION_SCHEMA, "endDate": "2025"}]
+    else:
+        assert errors == [(1, "Enter the position start date.")]
+        assert rows == []
+
+
 @pytest.mark.parametrize("value", ["2024-01", "20240101", "2024-W01-1", "2024-02-30"])
 def test_embargo_requires_a_full_calendar_date(value):
     with pytest.raises(Invalid):

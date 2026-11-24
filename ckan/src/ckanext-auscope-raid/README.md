@@ -48,7 +48,7 @@ CKAN Action API data in CKAN's shape.
 | [`title[]`](https://metadata.raid.org/en/latest/core/titles.html) | `title`, `raid_title_start`, `raid_title_language`, `raid_titles[]` | The native title is the current primary title and CKAN's catalogue/search title. Composite stores dated historical primary titles and typed short, acronym and alternative titles. |
 | [`description[]`](https://metadata.raid.org/en/latest/core/descriptions.html) | `notes`, `raid_description_language`, `raid_descriptions[]` | Native notes supply the primary description when any description is supplied. Composite stores typed supplementary descriptions with optional language per row. |
 | [`date`](https://metadata.raid.org/en/latest/core/dates.html) | `raid_start_date`, `raid_end_date` | Start is required for an active record. End is optional. Date precision is preserved. |
-| [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per contributor, identified by an ORCID or ISNI URI. Includes one administrative position, optional position dates, leader/contact flags and zero or more official CRediT roles. The identifier scheme is inferred from the URI. |
+| [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per ORCID or ISNI URI, with dated administrative position history, leader/contact flags and zero or more CRediT roles. |
 | [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
 | [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more relationship categories. |
 | [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement`, `raid_access_statement_language` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. The statement language is optional. |
@@ -57,10 +57,6 @@ CKAN Action API data in CKAN's shape.
 Repeating fields accept lists of mappings or JSON strings. CKAN returns the
 groups as JSON strings through the Action API. Use `package_patch` to retain
 omitted values and an empty list to remove the rows of an optional group.
-Within a contributor row, submit the ORCID or ISNI URL as `id`, the
-administrative position URI as `position`, and the CRediT URIs in `roles`.
-Set `leader` and `contact` to the string `"yes"` when applicable. Omit those
-keys when they do not apply.
 
 ### Title history and language
 
@@ -101,6 +97,49 @@ pinned SIL-based register bundled by `python-iso639`, normalizes case and
 leaves omitted languages unspecified. Title text is limited to 100
 characters. Descriptions and access statements are limited to 1,000.
 Switching to open access clears the statement and its language.
+
+### Contributor position history
+
+The [RAiD contributor specification](https://metadata.raid.org/en/latest/core/contributors.html)
+shows `position` as an array and describes its occurrence as one position at
+any given time. Each contributor has one or more position periods. Position
+titles come from the controlled vocabulary.
+
+| CKAN key within `raid_contributors[]` | RAiD property | Value |
+| --- | --- | --- |
+| `id` | `contributor[].id` and `contributor[].schemaUri` | ORCID or ISNI URL. The identifier scheme is inferred as `https://orcid.org/` or `https://isni.org/`. |
+| `position[].id` | `contributor[].position[].id` | A URI under `https://vocabulary.raid.org/contributor.position.schema/` ending in `307` (Principal or Chief Investigator), `308` (Co-investigator or Collaborator), `309` (Partner Investigator), `310` (Consultant) or `311` (Other Participant). |
+| `position[].schemaUri` | `contributor[].position[].schemaUri` | Fixed at `https://vocabulary.raid.org/contributor.position.schema/305`. CKAN fills this in if omitted. |
+| `position[].startDate` | `contributor[].position[].startDate` | Required for new position objects. |
+| `position[].endDate` | `contributor[].position[].endDate` | Optional. An omitted end marks an open period. |
+| `roles[]` | `contributor[].role[]` | Each CRediT URI maps to `role[].id` with `schemaUri` equal to `https://credit.niso.org/`. |
+| `leader`, `contact` | `contributor[].leader`, `contributor[].contact` | CKAN's `"yes"` maps to true. An empty or absent flag is unset. An active record requires at least one leader and one contact. |
+
+The grouped browser form uses a Composite repeater for contributor details
+and another for position periods. Copy the contributor's ORCID or ISNI into
+each of their position rows. Display groups those periods under the contributor.
+In the Action API, send the history inline as `position: [{...}, {...}]`.
+Supply the complete contributor field for `package_update` and whenever
+`package_patch` replaces it. A patch that omits the field retains its data.
+
+Dates retain their supplied precision in `YYYY`, `YYYY-MM` or `YYYY-MM-DD`.
+Validation rejects inverted ranges, exact duplicate position periods and
+overlap established by the supplied dates. Two open periods with known starts
+overlap. The specification leaves the meaning of a shared end/start date and
+overlap at partial precision unspecified. A same-day handover and overlap
+that depends on unknown months or days are accepted. Gaps are accepted because
+the specification gives no continuity rule for periods outside participation.
+
+Existing scalar `position`, `position_start` and `position_end` records
+display and edit without a bulk migration. The next successful write converts
+them to the position array, preserving dates and other contributor fields.
+Legacy scalar submissions are still accepted. A newly submitted legacy
+position with no start uses the record creation date in UTC. An existing
+undated period retains its unknown start until an editor supplies it.
+Overlap involving that period cannot be established from a missing start.
+The specification describes first-contributor and record-creation defaults.
+The history form and position-array API require the editor or caller to
+supply the position and start explicitly.
 
 ### Participating organisations
 
@@ -205,8 +244,8 @@ clears the group. CKAN file and link resources are managed independently.
 ## Decisions for registration
 
 Confirm the RAiD API version and pin the metadata and vocabulary versions used
-for export. Agree on language capture, historical primary titles, contributor
-position history, title and position start-date defaults, and when to verify
+for export. Agree on language capture, historical primary titles, title
+start-date defaults, and when to verify
 ORCID and ISNI against their registries. Review which additional RAiD metadata
 blocks the registry needs and map CKAN organizations to registered owners and
 service points. The official maximum embargo is 18 months from RAiD

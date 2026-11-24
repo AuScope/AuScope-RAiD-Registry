@@ -1,0 +1,10 @@
+<ul class="list-unstyled mb-0">
+  {% for position in h.raid_contributor_positions(composite_row) %}
+    <li>
+      {{ h.scheming_choices_label(field.choices, position.id) }}
+      {% if position.startDate or position.endDate %}
+        ({{ position.startDate or _('Start date unknown') }} – {{ position.endDate or _('Ongoing') }})
+      {% endif %}
+    </li>
+  {% endfor %}
+</ul>

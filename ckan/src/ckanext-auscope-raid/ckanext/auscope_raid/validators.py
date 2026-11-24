@@ -1,12 +1,15 @@
 """Local RAiD metadata rules applied by Scheming on create and update."""
 
 import calendar
+import json
 import re
-from datetime import date, datetime
+from collections.abc import Mapping
+from datetime import date, datetime, timezone
 from urllib.parse import unquote, urlsplit
 
 import ckan.plugins.toolkit as tk
-from ckanext.auscope_composite.validation import parse_json_or_list
+from ckanext.auscope_composite.navl import composite_repeating_validator
+from ckanext.auscope_composite.validation import parse_flattened, parse_json_or_list
 from ckanext.auscope_core.services.vocabulary.ror import (
     InvalidVocabularyInput,
     normalize_ror_id,
@@ -21,7 +24,10 @@ ORGANISATIONS = "raid_organisations"
 RELATED_OBJECTS = "raid_related_objects"
 LEAD_ORGANISATION = "https://vocabulary.raid.org/organisation.role.schema/182"
 PRIMARY_TITLE = "https://vocabulary.raid.org/title.type.schema/5"
-GROUPS = ("raid_titles", "raid_descriptions", "raid_contributors", ORGANISATIONS, RELATED_OBJECTS)
+CONTRIBUTORS = "raid_contributors"
+POSITION_SCHEMA = "https://vocabulary.raid.org/contributor.position.schema/305"
+LEGACY_POSITION_FIELDS = ("position", "position_start", "position_end")
+GROUPS = ("raid_titles", "raid_descriptions", ORGANISATIONS, RELATED_OBJECTS)
 EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
 ACCESS_LANGUAGE = "raid_access_statement_language"
 DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
@@ -201,6 +207,12 @@ def _issue(errors, field, message):
     errors.setdefault((field,), []).append(message)
 
 
+def _is_draft(data, context):
+    return _value(data, "state") == "draft" and (
+        not context.get("save") or tk.config["ckan.dataset.create_on_ui_requires_resources"]
+    )
+
+
 def _check_order(errors, field, start, end, message):
     if start and end and _date_bounds(end)[1] < _date_bounds(start)[0]:
         _issue(errors, field, message)
@@ -276,8 +288,156 @@ def _check_group_choices(errors, field, rows, subfields):
                 ))
 
 
+def contributor_positions(row):
+    """Read current storage and legacy scalar positions for form and display."""
+    position = row.get("position")
+    if isinstance(position, list):
+        return position
+    if not position:
+        return []
+    return [{
+        "id": position,
+        "schemaUri": POSITION_SCHEMA,
+        "startDate": row.get("position_start") or "",
+        "endDate": row.get("position_end") or "",
+    }]
+
+
+def _check_position_history(history, allowed, undated, message):
+    seen = set()
+    periods = []
+    positions = []
+    for number, position in enumerate(history, 1):
+        if not isinstance(position, Mapping) or position.keys() - {
+            "id", "schemaUri", "startDate", "endDate",
+        }:
+            message(number, tk._("Use position objects with id, schemaUri, startDate and optional endDate."))
+            continue
+        identifier = position.get("id")
+        schema = position.get("schemaUri", POSITION_SCHEMA)
+        if identifier not in allowed or schema != POSITION_SCHEMA:
+            message(number, tk._("Select an allowed project position and position schema URI."))
+            continue
+        try:
+            start = activity_date(position.get("startDate"))
+            end = activity_date(position.get("endDate"))
+        except tk.Invalid as exc:
+            message(number, str(exc))
+            continue
+        if not start and (identifier, end) not in undated:
+            message(number, tk._("Enter the position start date."))
+            continue
+        signature = (identifier, start, end)
+        if signature in seen:
+            message(number, tk._("Position period is already listed."))
+            continue
+        seen.add(signature)
+        if start:
+            start_first, start_last = _date_bounds(start)
+            end_first, end_last = _date_bounds(end) if end else (date.max, date.max)
+            if end_last < start_first:
+                message(number, tk._("Position end precedes its start."))
+            else:
+                # Strict comparisons permit a shared boundary and only reject
+                # overlap that is unavoidable at the precision supplied.
+                last_start = start_last.toordinal()
+                first_end = end_first.toordinal() if end else date.max.toordinal() + 1
+                if any(last_start < other_end and other_start < first_end
+                       for other_start, other_end in periods):
+                    message(number, tk._("Position periods must not overlap."))
+                periods.append((last_start, first_end))
+        clean = {"id": identifier, "schemaUri": schema}
+        if start:
+            clean["startDate"] = start
+        if end:
+            clean["endDate"] = end
+        positions.append(clean)
+    return positions
+
+
+@scheming_validator
+def contributors(field, schema):
+    validate_contributors = composite_repeating_validator(field, schema)
+    history_field = field["position_history"]
+    history_key = (history_field["field_name"],)
+    validate_history = composite_repeating_validator(history_field, schema)
+    position_field = next(subfield for subfield in field["subfields"] if subfield["field_name"] == "position")
+    allowed = tuple(choice["value"] for choice in position_field["choices"])
+    contributor_fields = [subfield for subfield in field["subfields"] if subfield is not position_field]
+
+    def validate(key, data, errors, context):
+        extras = data.get(("__extras",), {})
+        _, form_keys, _ = parse_flattened(history_key[0], extras)
+        form_positions = {}
+        form_errors = {}
+        if form_keys:
+            form_data = {("__extras",): extras}
+            validate_history(history_key, form_data, form_errors, context)
+            positions, _ = parse_json_or_list(form_data.get(history_key))
+            if not form_errors:
+                for position in positions:
+                    identifier = position.pop("contributor")
+                    form_positions.setdefault(identifier, []).append(position)
+
+        validate_contributors(key, data, errors, context)
+        rows, issues = parse_json_or_list(_value(data, CONTRIBUTORS))
+        valid_rows = not issues and not errors.get(key)
+        for issue in form_errors.get(history_key, []):
+            _issue(errors, CONTRIBUTORS, issue)
+        if not valid_rows:
+            return
+        draft = _is_draft(data, context)
+        if not rows and not draft:
+            _issue(errors, CONTRIBUTORS, tk._("Add at least one contributor."))
+        _check_group_choices(errors, CONTRIBUTORS, rows, contributor_fields)
+        _check_contributors(errors, rows, draft)
+        if form_errors or (not rows and not form_positions):
+            return
+
+        package = context.get("package")
+        old_rows, _ = parse_json_or_list(package.extras.get(CONTRIBUTORS)) if package else ([], [])
+        undated = {}
+        for old in old_rows or []:
+            for position in contributor_positions(old):
+                if not position.get("startDate"):
+                    undated.setdefault(old["id"], set()).add(
+                        (position["id"], position.get("endDate") or "")
+                    )
+
+        for number, row in enumerate(rows, 1):
+            def message(position, detail):
+                _issue(errors, CONTRIBUTORS, tk._(
+                    "Contributor {row}, position {position}: {detail}"
+                ).format(row=number, position=position, detail=detail))
+
+            history = contributor_positions(row)
+            if form_keys:
+                history = form_positions.pop(row["id"], [])
+            elif isinstance(row.get("position"), list):
+                if row.get("position_start") or row.get("position_end"):
+                    message(1, tk._("Supply dates inside the position array."))
+            elif history and not history[0]["startDate"]:
+                signature = (history[0]["id"], history[0]["endDate"])
+                if all(isinstance(part, str) for part in signature) and signature not in undated.get(row["id"], ()):
+                    created = package.metadata_created if package else datetime.now(timezone.utc)
+                    history[0]["startDate"] = created.date().isoformat()
+
+            if not history:
+                message(1, tk._("Add at least one project position."))
+            for name in LEGACY_POSITION_FIELDS:
+                row.pop(name, None)
+            row["position"] = _check_position_history(history, allowed, undated.get(row["id"], ()), message)
+
+        if form_positions:
+            _issue(errors, CONTRIBUTORS, tk._("Add a contributor for each position period."))
+        if not errors.get(key):
+            data[key] = json.dumps(rows, ensure_ascii=False)
+
+    return validate
+
+
 def _check_contributors(errors, rows, draft):
-    field = "raid_contributors"
+    field = CONTRIBUTORS
     identifiers = set()
     for number, row in enumerate(rows, 1):
         identifier = row["id"]
@@ -286,8 +446,6 @@ def _check_contributors(errors, rows, draft):
                 row=number
             ))
         identifiers.add(identifier)
-        _check_order(errors, field, row["position_start"], row["position_end"],
-                     tk._("Contributor {row}: Position end precedes its start.").format(row=number))
     if not draft and rows:
         if not any(row.get("leader") == "yes" for row in rows):
             _issue(errors, field, tk._("Flag at least one contributor as project leader."))
@@ -378,9 +536,7 @@ def validate_record(_field, schema):
     }
 
     def validate(key, data, errors, context):
-        draft = _value(data, "state") == "draft" and (
-            not context.get("save") or tk.config["ckan.dataset.create_on_ui_requires_resources"]
-        )
+        draft = _is_draft(data, context)
         if not draft and not _value(data, "raid_start_date") and not errors.get(("raid_start_date",)):
             _issue(errors, "raid_start_date", tk._("Enter the research activity start date."))
         if not errors.get(("raid_start_date",)) and not errors.get(("raid_end_date",)):
@@ -395,10 +551,6 @@ def validate_record(_field, schema):
             _check_group_choices(errors, name, rows, subfields)
             if name == "raid_titles" and not errors.get((name,)):
                 _check_titles(data, errors, rows, draft, date.today())
-            if name == "raid_contributors":
-                if not draft and not rows:
-                    _issue(errors, name, tk._("Add at least one contributor."))
-                _check_contributors(errors, rows, draft)
             if name == ORGANISATIONS and not errors.get((name,)):
                 _check_organisations(errors, rows, draft, date.today())
             if name == RELATED_OBJECTS and not errors.get((name,)):
