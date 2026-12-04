@@ -1,0 +1,28 @@
+<fieldset class="raid-contributor-flags">
+  <legend>{{ _('Project responsibilities') }}</legend>
+  <div class="auscope-composite__checkboxes">
+    {% for flag in composite_field.subfields if flag.field_name in ['leader', 'contact'] %}
+      {% set input_name = parent + '-' + subfield_index + '-' + flag.field_name %}
+      {% set input_id = 'field-' + input_name %}
+      {% set flag_errors = h.auscope_composite_error_list(errors, input_name) %}
+      {% set checked_value = flag.choices[0].value %}
+      {% set default = flag.get('default_value', flag.get('default', '')) %}
+      <div>
+        <label class="checkbox-inline" for="{{ input_id }}">
+          <input type="checkbox" class="form-check-input" id="{{ input_id }}" name="{{ input_name }}"
+                 value="{{ checked_value }}"
+                 {% if field_dict.get(flag.field_name, default) == checked_value %}checked{% endif %}
+                 {% if flag_errors %}aria-invalid="true" aria-describedby="{{ input_id }}-error"{% endif %}>
+          {{ h.scheming_language_text(flag.label) }}
+        </label>
+        {# Composite keeps the first non-empty value, or an empty string on uncheck. #}
+        <input type="hidden" name="{{ input_name }}" value="">
+        {% if flag_errors %}
+          <div id="{{ input_id }}-error" class="auscope-composite__errors" role="alert">
+            {% for error in flag_errors %}<p>{{ error }}</p>{% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+</fieldset>

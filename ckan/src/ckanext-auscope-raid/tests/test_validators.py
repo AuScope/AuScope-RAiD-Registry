@@ -118,6 +118,64 @@ def test_contributor_pid(value):
     assert v.contributor_id(value) == value
 
 
+@pytest.mark.parametrize(("value", "canonical"), [
+    ("0000000218250097", "https://orcid.org/0000-0002-1825-0097"),
+    ("https://ORCID.ORG/0000-0002-1694-233x/", "https://orcid.org/0000-0002-1694-233X"),
+    ("https://isni.org/0000000121032683", "https://isni.org/isni/0000000121032683"),
+])
+def test_contributor_pid_normalization(value, canonical):
+    assert v.contributor_id(value) == canonical
+
+
+def test_position_form_values_are_attached_to_card_index():
+    extras = {
+        "raid_contributors-1-id": "first",
+        "raid_contributors-1-position-0-id": "",
+        "raid_contributors-1-position-1-id": POSITION,
+        "raid_contributors-1-position-1-startDate": "2024-02",
+        "raid_contributors-2-id": "second",
+        "raid_contributors-2-position-0-id": "",
+    }
+    errors = {}
+    assert v._nest_position_form_values(extras, errors)
+    assert errors == {}
+    assert extras["raid_contributors-1-position"] == (
+        '[{"id": "' + POSITION + '", "startDate": "2024-02"}]'
+    )
+    assert extras["raid_contributors-2-position"] == "[]"
+    assert v.contributor_position_form_rows({
+        "position-0-id": "", "position-1-id": POSITION, "position-1-startDate": "2024-99",
+    }) == [{"id": POSITION, "startDate": "2024-99"}]
+
+
+def test_contributor_details_are_bound_to_the_submitted_pid():
+    row = {
+        "id": "https://orcid.org/0000-0002-1694-233X",
+        "contributor_details_pid": "0000-0002-1825-0097",
+        "contributor_honoury_title": "Dr",
+        "contributor_name": "Original contributor",
+        "contributor_name_source": "orcid",
+        "contributor_email": "original@example.test",
+        "leader": "yes",
+        "position": [{"id": POSITION, "startDate": "2024"}],
+    }
+    v._bind_contributor_details(row)
+    assert set(row) == {"id", "position", "leader"}
+
+
+def test_contributor_details_keep_equivalent_identifier_forms():
+    row = {
+        "id": "https://orcid.org/0000-0002-1694-233X",
+        "contributor_details_pid": "000000021694233x",
+        "contributor_name": "Selected researcher",
+        "contributor_name_source": "orcid",
+    }
+    v._bind_contributor_details(row)
+    assert row["contributor_name"] == "Selected researcher"
+    assert row["contributor_name_source"] == "orcid"
+    assert "contributor_details_pid" not in row
+
+
 @pytest.mark.parametrize("value", ["https://orcid.org/0000-0002-1825-0098",
                                   "https://isni.org/isni/0000000121032689",
                                   "https://sandbox.orcid.org/0000-0002-1825-0097",

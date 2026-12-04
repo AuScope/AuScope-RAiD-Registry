@@ -21,6 +21,9 @@ services:
       CKAN_SYSADMIN_NAME: ${RAID_ADMIN_NAME:-raid_admin}
       CKAN_SYSADMIN_EMAIL: ${RAID_ADMIN_EMAIL:-raid-admin@example.test}
       CKAN_SYSADMIN_PASSWORD: ${RAID_ADMIN_PASSWORD:?Set RAID_ADMIN_PASSWORD in .env.raid}
+      AUSCOPE_ORCID_ENVIRONMENT: ${AUSCOPE_ORCID_ENVIRONMENT:-production}
+      AUSCOPE_ORCID_CLIENT_ID: ${AUSCOPE_ORCID_CLIENT_ID:-}
+      AUSCOPE_ORCID_CLIENT_SECRET: ${AUSCOPE_ORCID_CLIENT_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

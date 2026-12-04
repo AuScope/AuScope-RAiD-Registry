@@ -115,9 +115,9 @@ titles come from the controlled vocabulary.
 | `roles[]` | `contributor[].role[]` | Each CRediT URI maps to `role[].id` with `schemaUri` equal to `https://credit.niso.org/`. |
 | `leader`, `contact` | `contributor[].leader`, `contributor[].contact` | CKAN's `"yes"` maps to true. An empty or absent flag is unset. An active record requires at least one leader and one contact. |
 
-The grouped browser form uses a Composite repeater for contributor details
-and another for position periods. Copy the contributor's ORCID or ISNI into
-each of their position rows. Display groups those periods under the contributor.
+The browser form uses a Composite card for each contributor. Add dated positions,
+choose CRediT roles and set the leader/contact flags inside that card. Position
+periods follow the card when it moves or its identifier is corrected.
 In the Action API, send the history inline as `position: [{...}, {...}]`.
 Supply the complete contributor field for `package_update` and whenever
 `package_patch` replaces it. A patch that omits the field retains its data.
@@ -133,10 +133,64 @@ the specification gives no continuity rule for periods outside participation.
 Existing scalar `position`, `position_start` and `position_end` records
 display and edit without a bulk migration. The next successful write converts
 them to the position array, preserving dates and other contributor fields.
-Legacy scalar submissions are still accepted. A newly submitted legacy
-position with no start uses the record creation date in UTC. An existing
-undated period retains its unknown start until an editor supplies it.
+Legacy scalar submissions are still accepted. New positions need a supplied
+start date. An existing undated period retains its unknown start until an
+editor supplies it.
 Overlap involving that period cannot be established from a missing start.
+
+### AuScope contributor details
+
+The contributor card accepts the optional example fields
+`contributor_honoury_title`, `contributor_name` and `contributor_email`.
+The example's `contributor_id` maps to the existing `raid_contributors[].id`.
+Enter an honorific manually. When selecting an ORCID researcher, the picker
+prefers the published name and uses the given and family names when needed.
+The name is saved locally, so it remains visible when ORCID is unavailable.
+An editor can correct it while keeping the PID. The card shows whether the
+name came from ORCID or was entered manually.
+
+The current visibility assumption is that a saved title and name can appear
+on a public activity. Email is visible only to users with CKAN permission to
+edit that activity. The authorised Action API represents email inside the
+contributor object. CKAN keeps the address itself in private per-dataset
+plugin data and stores an opaque reference in `raid_contributors`. Public
+pages and API responses, and the search index for every user, exclude the
+address and reference. Responses containing contact data are marked private
+and no-store. Set `contributor_email` to an empty string to clear it.
+An update omitting the email keeps the existing value for the same PID.
+
+An editor can explicitly import a public, verified ORCID email when ORCID
+provides one. Search results and public lookup responses omit addresses.
+The imported address is editable and follows the same local visibility
+rules as a manually entered address. Changing the PID clears the previous
+person's title, name and email in the form while retaining the card's project
+positions, roles and flags.
+
+Confirm public display of titles and names, who may correct a name, and
+whether importing public ORCID email is appropriate before wider rollout.
+Treat the name source as an editing aid. The standard ARDC contributor
+mapping uses only the PID, scheme, positions, roles and flags. AuScope titles,
+names, source labels and email are excluded from that mapping. This
+extension currently does not send an ARDC payload.
+[ORCID email visibility](https://info.orcid.org/ufaqs/why-cant-i-read-all-email-addresses/)
+
+The Registry's bundled extension is the source used by the Dockerfile. Apply
+RAiD changes there. The separate local RAiD source copy predates the bundled
+position-history implementation.
+
+Use the Core development override to try the new ORCID picker before a Core
+release is pinned. Set `AUSCOPE_ORCID_ENVIRONMENT` to `sandbox` or
+`production` and provide `AUSCOPE_ORCID_CLIENT_ID` and
+`AUSCOPE_ORCID_CLIENT_SECRET` to the CKAN process using environment secrets.
+The current pinned Core build and periods of provider unavailability permit
+direct PID entry. Researcher names and affiliations are display information.
+
+Confirm with ORCID how delegated collection and its provenance will be handled
+in production. Confirm the accepted ISNI path, ORCID environment, role
+omission rules and contributor authentication status with the target ARDC
+member API before enabling export. The CKAN mapping above is a proposed
+translation. [ORCID collection guidance](https://info.orcid.org/documentation/collecting-and-sharing-orcid-ids/)
+· [ARDC reference OpenAPI](https://github.com/au-research/raid-au/blob/main/api-svc/idl-raid-v2/src/raido-openapi-3.0.yaml)
 The specification describes first-contributor and record-creation defaults.
 The history form and position-array API require the editor or caller to
 supply the position and start explicitly.

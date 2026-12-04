@@ -1,0 +1,10 @@
+<label class="form-label" id="field-{{ name }}-label" for="field-{{ name }}">{{ h.scheming_language_text(field.label) }}</label>
+<select class="form-select" id="field-{{ name }}" name="{{ name }}" multiple size="4"
+        data-contributor-roles data-placeholder="{{ _('Select CRediT roles') }}"
+        aria-labelledby="field-{{ name }}-label">
+  {% for choice in field.choices %}
+    <option value="{{ choice.value }}"{% if choice.value == value or (h.composite_is_list(value) and choice.value in value) %} selected{% endif %}>
+      {{ h.scheming_language_text(choice.label) }}
+    </option>
+  {% endfor %}
+</select>

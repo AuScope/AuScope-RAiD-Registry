@@ -1,0 +1,44 @@
+{% macro position_row(position, index) %}
+  {% set prefix = name ~ '-' ~ index %}
+  <div class="raid-contributor-position" data-position-row>
+    <div>
+      <label class="form-label" for="field-{{ prefix }}-id" data-position-label="id">{{ _('Position') }}</label>
+      <select id="field-{{ prefix }}-id" name="{{ prefix }}-id" data-position-field="id" class="form-select">
+        <option value="">{{ _('Choose a position') }}</option>
+        {% for choice in field.choices %}
+          <option value="{{ choice.value }}"{% if position.id == choice.value %} selected{% endif %}>
+            {{ h.scheming_language_text(choice.label) }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    {% for key, label in [('startDate', _('Start date')), ('endDate', _('End date'))] %}
+      <div>
+        <label class="form-label" for="field-{{ prefix }}-{{ key }}" data-position-label="{{ key }}">{{ label }}</label>
+        <input type="text" class="form-control" id="field-{{ prefix }}-{{ key }}"
+               data-position-field="{{ key }}" name="{{ prefix }}-{{ key }}"
+               aria-describedby="field-{{ name }}-help"
+               value="{{ position.get(key) or '' }}" maxlength="10" placeholder="YYYY-MM-DD">
+      </div>
+    {% endfor %}
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-position-remove>{{ _('Remove position') }}</button>
+  </div>
+{% endmacro %}
+<fieldset class="raid-contributor-history" data-position-editor>
+  <legend>{{ _('Position history') }}</legend>
+  <p class="form-text" id="field-{{ name }}-help">
+    {{ _('Use YYYY, YYYY-MM or YYYY-MM-DD. Leave the end date blank for an ongoing position.') }}
+  </p>
+  <input type="hidden" name="{{ name }}-0-id" value="">
+  <div data-position-rows>
+    {% for position in h.raid_contributor_position_form_rows(field_dict) %}
+      {{ position_row(position, loop.index) }}
+    {% endfor %}
+  </div>
+  <template data-position-template>{{ position_row({}, '__position__') }}</template>
+  <button type="button" class="btn btn-outline-secondary btn-sm" data-position-add>{{ _('Add position') }}</button>
+  <div class="raid-contributor-order">
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-contributor-move="up">{{ _('Move contributor up') }}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-contributor-move="down">{{ _('Move contributor down') }}</button>
+  </div>
+</fieldset>

@@ -2,9 +2,12 @@
 
 import ckan.plugins as plugins
 import ckan.plugins.toolkit as toolkit
-from ckanext.auscope_composite.helpers import composite_repeating_get_value_dict_list
+from flask import Blueprint, g, jsonify, request
+from ckan.model import Package
 
-from ckanext.auscope_raid import validators
+from ckanext.auscope_raid import contributor_details, validators
+
+contributor_blueprint = Blueprint("auscope_raid_contributors", __name__)
 
 
 class AuscopeRaidPlugin(plugins.SingletonPlugin):
@@ -13,6 +16,8 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
     plugins.implements(plugins.ITemplateHelpers)
     plugins.implements(plugins.IMiddleware, inherit=True)
     plugins.implements(plugins.IActions)
+    plugins.implements(plugins.IBlueprint)
+    plugins.implements(plugins.IPackageController, inherit=True)
 
     def update_config(self, config):
         toolkit.add_template_directory(config, "templates")
@@ -25,16 +30,39 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_requires_resources": raid_requires_resources,
             "raid_ror_url": raid_ror_url,
             "raid_contributor_positions": validators.contributor_positions,
-            "raid_contributor_position_form_data": raid_contributor_position_form_data,
+            "raid_contributor_position_form_rows": validators.contributor_position_form_rows,
+            "raid_contributor_url": raid_contributor_url,
+            "raid_contributor_orcid_host": validators.contributor_orcid_host,
+            "raid_current_contributor_position": validators.current_contributor_position,
+            "raid_contributor_form": contributor_form,
+            "raid_contributor_form_email": contributor_form_email,
+            "raid_orcid_email_available": orcid_email_available,
             "humanize_entity_type": humanize_entity_type,
         }
 
     def make_middleware(self, app, config):
         app.before_request(redirect_legacy_routes)
+        app.after_request(contributor_details.protect_response)
         return app
 
     def get_actions(self):
-        return {"package_create": package_create}
+        return {
+            "package_create": package_create,
+            "package_update": package_update,
+            "package_show": package_show,
+        }
+
+    def get_blueprint(self):
+        return contributor_blueprint
+
+    def after_dataset_create(self, context, dataset):
+        contributor_details.save_contacts(context, dataset)
+
+    def after_dataset_update(self, context, dataset):
+        contributor_details.save_contacts(context, dataset)
+
+    def before_dataset_index(self, dataset):
+        return contributor_details.for_index(dataset)
 
     def get_validators(self):
         return {
@@ -46,6 +74,9 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_date": validators.activity_date,
             "raid_embargo_date": validators.embargo_date,
             "raid_contributor_id": validators.contributor_id,
+            "raid_contributor_email": validators.contributor_email,
+            "raid_contributor_name": validators.contributor_name,
+            "raid_honorific": validators.contributor_honorific,
             "raid_contributors": validators.contributors,
             "raid_roles": validators.choice_list,
             "raid_choice_list": validators.choice_list,
@@ -66,19 +97,91 @@ def raid_ror_url(value):
         return None
 
 
-def raid_contributor_position_form_data(field, data):
-    history_name = field["position_history"]["field_name"]
-    marker = f"{history_name}-0-id"
-    if marker in data:
-        return {name: value for name, value in data.items() if name != marker}
-    contributors = composite_repeating_get_value_dict_list(
-        field["field_name"], field["subfields"], data, 0,
+def raid_contributor_url(value):
+    try:
+        return validators.contributor_id(value)
+    except toolkit.Invalid:
+        return None
+
+
+def contributor_form(field, data):
+    """Sign Composite's saved row before restoring the private email for editing."""
+    package_id = data.get("id")
+    if package_id and not any(key.startswith("raid_contributors-") for key in data):
+        package = Package.get(package_id)
+        if package:
+            data = dict(data, raid_contributors=package.extras.get("raid_contributors"))
+    email_field = contributor_details.EMAIL
+    subfields = [
+        dict(subfield, package_id=package_id) if subfield["field_name"] == email_field else subfield
+        for subfield in field["subfields"]
+    ]
+    return dict(field, subfields=subfields), data
+
+
+def contributor_form_email(field, row):
+    if contributor_details.EMAIL in row:
+        if row[contributor_details.EMAIL]:
+            contributor_details.mark_private_response()
+        return row[contributor_details.EMAIL]
+    if field.get("package_id") and row.get(contributor_details.REFERENCE):
+        contacts = contributor_details.editor_contacts(
+            {"user": getattr(g, "user", None)}, {"id": field["package_id"]},
+        )
+        email = contacts.get(row.get("id"), {}).get("email", "")
+        if email:
+            contributor_details.mark_private_response()
+        return email
+    return ""
+
+
+def orcid_email_available():
+    try:
+        from ckanext.auscope_core.views import contributors
+    except ImportError:
+        return False
+    return hasattr(contributors, "lookup_public_email")
+
+
+@contributor_blueprint.get("/raid/contributors/orcid-email")
+def orcid_public_email():
+    # Only an authenticated editor can import contact data. Do not cache the reply.
+    def reply(body, status=200):
+        contributor_details.mark_private_response()
+        return jsonify(body), status
+
+    user = getattr(g, "user", None)
+    if not user:
+        return reply({}, 403)
+    package_id = request.args.get("package_id")
+    if package_id:
+        package = Package.get(package_id)
+        if not package or package.type != "raid":
+            return reply({}, 404)
+        action, data = "package_update", {"id": package_id}
+    else:
+        action = "package_create"
+        data = {"type": "raid", "owner_org": request.args.get("owner_org")}
+    try:
+        toolkit.check_access(action, {"user": user}, data)
+    except toolkit.NotAuthorized:
+        return reply({}, 403)
+    if not orcid_email_available():
+        return reply({}, 503)
+    from ckanext.auscope_core.services.vocabulary.base import (
+        InvalidVocabularyInput, VocabularyError, VocabularyNotFound,
     )
-    return {history_name: [
-        dict(position, contributor=contributor.get("id"))
-        for contributor in contributors
-        for position in validators.contributor_positions(contributor)
-    ]}
+    from ckanext.auscope_core.views.contributors import lookup_public_email
+
+    try:
+        email = lookup_public_email(request.args.get("id"))
+    except InvalidVocabularyInput:
+        return reply({}, 400)
+    except VocabularyNotFound:
+        return reply({"email": None})
+    except VocabularyError:
+        return reply({}, 503)
+    return reply({"email": email})
 
 
 def raid_only():
@@ -115,7 +218,26 @@ def package_create(next_action, context, data_dict):
             })
     if only_raid or toolkit.config["ckan.default.package_type"] == "raid":
         data_dict.setdefault("type", "raid")
-    return next_action(context, data_dict)
+    return _write_with_contacts(next_action, context, data_dict)
+
+
+@toolkit.chained_action
+def package_update(next_action, context, data_dict):
+    return _write_with_contacts(next_action, context, data_dict)
+
+
+def _write_with_contacts(next_action, context, data_dict):
+    # NAVL shallow-copies the action context. Share an initially empty holder.
+    context[contributor_details.STORE] = {}
+    try:
+        return contributor_details.project(context, next_action(context, data_dict))
+    finally:
+        context.pop(contributor_details.STORE, None)
+
+
+@toolkit.chained_action
+def package_show(next_action, context, data_dict):
+    return contributor_details.project(context, next_action(context, data_dict))
 
 
 @toolkit.chained_helper

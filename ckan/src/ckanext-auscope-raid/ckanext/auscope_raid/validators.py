@@ -2,9 +2,10 @@
 
 import calendar
 import json
+import os
 import re
 from collections.abc import Mapping
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from urllib.parse import unquote, urlsplit
 
 import ckan.plugins.toolkit as tk
@@ -16,6 +17,8 @@ from ckanext.auscope_core.services.vocabulary.ror import (
 )
 from ckanext.scheming.validation import scheming_validator
 from iso639 import Language, LanguageNotFoundError
+
+from ckanext.auscope_raid import contributor_details
 
 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
@@ -31,8 +34,13 @@ GROUPS = ("raid_titles", "raid_descriptions", ORGANISATIONS, RELATED_OBJECTS)
 EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
 ACCESS_LANGUAGE = "raid_access_statement_language"
 DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
-ORCID = re.compile(r"https://orcid\.org/([0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X])")
-ISNI = re.compile(r"https://isni\.org/isni/([0-9]{15}[0-9X])")
+ORCID = re.compile(
+    r"(?:(?:https?://)?((?:sandbox\.)?orcid\.org)/)?"
+    r"([0-9]{4}-?[0-9]{4}-?[0-9]{4}-?[0-9]{3}[0-9X])/?",
+    re.IGNORECASE | re.ASCII,
+)
+ISNI = re.compile(r"(?:https?://)?isni\.org/(?:isni/)?([0-9]{15}[0-9X])/?",
+                  re.IGNORECASE | re.ASCII)
 DOI_RESOLVER = "https://doi.org/"
 LEGACY_DOI_RESOLVER = "https://dx.doi.org/"
 HANDLE_RESOLVER = "https://hdl.handle.net/"
@@ -119,21 +127,71 @@ def embargo_date(value):
     return value
 
 
+def contributor_orcid_host():
+    return "sandbox.orcid.org" if os.getenv("AUSCOPE_ORCID_ENVIRONMENT") == "sandbox" else "orcid.org"
+
+
 def contributor_id(value):
     value = _text(value)
     if not value:
         return value
-    match = ORCID.fullmatch(value) or ISNI.fullmatch(value)
-    if not match:
-        raise tk.Invalid(tk._("Enter an HTTPS ORCID or ISNI identifier URL."))
-    digits = match[1].replace("-", "")
+    orcid = ORCID.fullmatch(value)
+    isni = ISNI.fullmatch(value)
+    if orcid:
+        default_host = contributor_orcid_host()
+        host = (orcid[1] or default_host).lower()
+        if host == "sandbox.orcid.org" and host != default_host:
+            raise tk.Invalid(tk._("Sandbox ORCID iDs require the sandbox environment."))
+        digits = orcid[2].replace("-", "").upper()
+        canonical = f"https://{host}/" + "-".join(digits[i:i + 4] for i in range(0, 16, 4))
+    elif isni:
+        digits = isni[1].upper()
+        canonical = f"https://isni.org/isni/{digits}"
+    else:
+        raise tk.Invalid(tk._("Enter an ORCID iD or ISNI URL."))
     total = 0
     for digit in digits[:-1]:
         total = (total + int(digit)) * 2
     check = (12 - total % 11) % 11
     if digits[-1] != ("X" if check == 10 else str(check)):
         raise tk.Invalid(tk._("The contributor identifier check digit is invalid."))
-    return value
+    return canonical
+
+
+def contributor_email(value, context):
+    value = _text(value, 254)
+    try:
+        return tk.get_validator("email_validator")(value, context)
+    except tk.Invalid as error:
+        raise tk.Invalid(tk._("Enter a valid email address.")) from error
+
+
+def contributor_name(value):
+    return _text(value, 200)
+
+
+def contributor_honorific(value):
+    return _text(value, 40)
+
+
+def _bind_contributor_details(row):
+    original = row.pop("contributor_details_pid", "")
+    if original:
+        try:
+            matches = contributor_id(original) == row["id"]
+        except tk.Invalid:
+            matches = False
+        if not matches:
+            for field in ("contributor_honoury_title", "contributor_name",
+                          "contributor_name_source", contributor_details.EMAIL):
+                row.pop(field, None)
+    if row.get("contributor_name"):
+        row["contributor_name_source"] = "orcid" if row.get("contributor_name_source") == "orcid" else "manual"
+    else:
+        row.pop("contributor_name_source", None)
+    for field in ("contributor_name", "contributor_honoury_title"):
+        if not row.get(field):
+            row.pop(field, None)
 
 
 def choice_list(value):
@@ -303,6 +361,52 @@ def contributor_positions(row):
     }]
 
 
+def contributor_position_form_rows(row):
+    """Read submitted controls on redisplay, including an explicitly empty history."""
+    positions, consumed, _issues = parse_flattened("position", row)
+    if consumed:
+        return [position for index, position in positions if index]
+    return contributor_positions(row)
+
+
+def current_contributor_position(row):
+    today = date.today().isoformat()
+    current = []
+    for position in contributor_positions(row):
+        if not isinstance(position, Mapping):
+            continue
+        start = position.get("startDate") or ""
+        end = position.get("endDate") or ""
+        if isinstance(start, str) and isinstance(end, str) and start <= today and (
+            not end or end >= today[:len(end)]
+        ):
+            current.append(position)
+    return max(current, key=lambda position: position.get("startDate") or "", default=None)
+
+
+def _nest_position_form_values(extras, errors):
+    """Convert indexed card controls to a single Composite subfield."""
+    rows, _consumed, _issues = parse_flattened(CONTRIBUTORS, extras)
+    nested = False
+    for index, row in rows:
+        positions, consumed, issues = parse_flattened("position", row)
+        if not consumed:
+            continue
+        nested = True
+        prefix = f"{CONTRIBUTORS}-{index}-"
+        for name in consumed:
+            extras.pop(prefix + name, None)
+        history = [
+            position for position_index, position in positions
+            if position_index and any(position.values())
+        ]
+        if issues:
+            _issue(errors, CONTRIBUTORS, tk._("Invalid position form fields."))
+        if history or row.get("id"):
+            extras[prefix + "position"] = json.dumps(history, ensure_ascii=False)
+    return nested
+
+
 def _check_position_history(history, allowed, undated, message):
     seen = set()
     periods = []
@@ -358,69 +462,69 @@ def _check_position_history(history, allowed, undated, message):
 @scheming_validator
 def contributors(field, schema):
     validate_contributors = composite_repeating_validator(field, schema)
-    history_field = field["position_history"]
-    history_key = (history_field["field_name"],)
-    validate_history = composite_repeating_validator(history_field, schema)
     position_field = next(subfield for subfield in field["subfields"] if subfield["field_name"] == "position")
     allowed = tuple(choice["value"] for choice in position_field["choices"])
     contributor_fields = [subfield for subfield in field["subfields"] if subfield is not position_field]
 
     def validate(key, data, errors, context):
         extras = data.get(("__extras",), {})
-        _, form_keys, _ = parse_flattened(history_key[0], extras)
-        form_positions = {}
-        form_errors = {}
-        if form_keys:
-            form_data = {("__extras",): extras}
-            validate_history(history_key, form_data, form_errors, context)
-            positions, _ = parse_json_or_list(form_data.get(history_key))
-            if not form_errors:
-                for position in positions:
-                    identifier = position.pop("contributor")
-                    form_positions.setdefault(identifier, []).append(position)
-
+        pending_contacts = context.get(contributor_details.STORE)
+        form_rows = _nest_position_form_values(extras, errors)
         validate_contributors(key, data, errors, context)
         rows, issues = parse_json_or_list(_value(data, CONTRIBUTORS))
-        valid_rows = not issues and not errors.get(key)
-        for issue in form_errors.get(history_key, []):
-            _issue(errors, CONTRIBUTORS, issue)
-        if not valid_rows:
+        if issues or errors.get(key):
             return
         draft = _is_draft(data, context)
         if not rows and not draft:
             _issue(errors, CONTRIBUTORS, tk._("Add at least one contributor."))
         _check_group_choices(errors, CONTRIBUTORS, rows, contributor_fields)
         _check_contributors(errors, rows, draft)
-        if form_errors or (not rows and not form_positions):
+        if not rows:
+            if (pending_contacts is not None and not errors.get(key)
+                    and key in data and data[key] is not tk.missing):
+                pending_contacts["contacts"] = {}
             return
 
         package = context.get("package")
+        existing_contacts = contributor_details.private_contacts(package)
+        contacts = {}
         old_rows, _ = parse_json_or_list(package.extras.get(CONTRIBUTORS)) if package else ([], [])
         undated = {}
         for old in old_rows or []:
+            if not isinstance(old, Mapping) or not old.get("id"):
+                continue
+            try:
+                old_id = contributor_id(old["id"])
+            except tk.Invalid:
+                old_id = old["id"]
             for position in contributor_positions(old):
-                if not position.get("startDate"):
-                    undated.setdefault(old["id"], set()).add(
+                if (
+                    isinstance(position, Mapping)
+                    and isinstance(position.get("id"), str)
+                    and not position.get("startDate")
+                ):
+                    undated.setdefault(old_id, set()).add(
                         (position["id"], position.get("endDate") or "")
                     )
 
         for number, row in enumerate(rows, 1):
+            _bind_contributor_details(row)
+            contributor_details.collect_email(row, existing_contacts, contacts)
             def message(position, detail):
                 _issue(errors, CONTRIBUTORS, tk._(
                     "Contributor {row}, position {position}: {detail}"
                 ).format(row=number, position=position, detail=detail))
 
-            history = contributor_positions(row)
-            if form_keys:
-                history = form_positions.pop(row["id"], [])
-            elif isinstance(row.get("position"), list):
+            if form_rows and isinstance(row.get("position"), str):
+                history, nested_issues = parse_json_or_list(row["position"])
+                if nested_issues:
+                    message(1, tk._("Use a position array."))
+                    continue
+            else:
+                history = contributor_positions(row)
+            if isinstance(row.get("position"), list):
                 if row.get("position_start") or row.get("position_end"):
                     message(1, tk._("Supply dates inside the position array."))
-            elif history and not history[0]["startDate"]:
-                signature = (history[0]["id"], history[0]["endDate"])
-                if all(isinstance(part, str) for part in signature) and signature not in undated.get(row["id"], ()):
-                    created = package.metadata_created if package else datetime.now(timezone.utc)
-                    history[0]["startDate"] = created.date().isoformat()
 
             if not history:
                 message(1, tk._("Add at least one project position."))
@@ -428,9 +532,9 @@ def contributors(field, schema):
                 row.pop(name, None)
             row["position"] = _check_position_history(history, allowed, undated.get(row["id"], ()), message)
 
-        if form_positions:
-            _issue(errors, CONTRIBUTORS, tk._("Add a contributor for each position period."))
         if not errors.get(key):
+            if pending_contacts is not None:
+                pending_contacts["contacts"] = contacts
             data[key] = json.dumps(rows, ensure_ascii=False)
 
     return validate

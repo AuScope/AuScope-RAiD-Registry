@@ -1,0 +1,18 @@
+{% set pid = h.raid_contributor_url(value) %}
+{% if pid %}
+  {% set is_orcid = 'orcid.org/' in pid %}
+  {% if is_orcid and not saved_name and 'auscope_core_contributor_picker_available' in h %}
+    {% asset 'auscope_core/auscope-core-contributor-picker' %}
+    <span data-module="auscope-core-contributor-picker"
+          data-module-endpoint="{{ h.url_for('auscope_core_vocabulary.contributor_lookup', provider='orcid') }}"
+          data-contributor-pid="{{ pid }}">
+      <span data-contributor-name hidden></span>
+      <a href="{{ pid }}">{{ pid }}</a>
+    </span>
+  {% else %}
+    <a href="{{ pid }}">{{ pid }}</a>
+  {% endif %}
+  <span class="text-muted">({{ _('ORCID') if is_orcid else _('ISNI') }})</span>
+{% else %}
+  {{ value }}
+{% endif %}

@@ -1,0 +1,15 @@
+{% set sub_errors = h.auscope_composite_error_list(errors, name) %}
+{% set label = h.scheming_language_text(field.label) %}
+<input type="hidden" data-raid-details-pid name="{{ parent }}-{{ subfield_index }}-contributor_details_pid"
+       value="{{ field_dict.get('contributor_details_pid', value) or '' }}">
+{% if 'auscope_core_contributor_picker_available' in h %}
+  {% snippet 'snippets/auscope_core/contributor_picker.html',
+      name=name, value=value, label=label, required=true, errors=sub_errors,
+      show_resolved_name=false,
+      help_text=_('Enter an existing ORCID iD or ISNI URL, or search ORCID below.') %}
+{% else %}
+  <label class="form-label" for="field-{{ name }}">{{ label }}</label>
+  <input class="form-control" type="text" id="field-{{ name }}" name="{{ name }}"
+         data-contributor-input value="{{ value or '' }}" required>
+  {% for error in sub_errors %}<p class="error-block">{{ error }}</p>{% endfor %}
+{% endif %}

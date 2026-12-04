@@ -1,0 +1,15 @@
+<label class="form-label" for="field-{{ name }}">{{ _('Contributor email') }}</label>
+<input type="email" class="form-control" name="{{ name }}" id="field-{{ name }}"
+       maxlength="254" value="{{ h.raid_contributor_form_email(field, field_dict) }}"
+       data-raid-contributor-email aria-describedby="field-{{ name }}-help">
+<p class="form-text" id="field-{{ name }}-help">{{ _('Visible to activity editors only.') }}</p>
+{% if h.raid_orcid_email_available() %}
+  <button type="button" class="btn btn-sm btn-outline-secondary" data-raid-import-email hidden>
+    {{ _('Use public ORCID email') }}
+  </button>
+  <span class="form-text d-block" role="status" data-raid-email-status
+        data-loading="{{ _('Looking up public email…') }}"
+        data-imported="{{ _('Imported from ORCID. You can edit it before saving.') }}"
+        data-missing="{{ _('ORCID did not provide a public email address.') }}"
+        data-unavailable="{{ _('ORCID email lookup is unavailable. You can enter an address manually.') }}"></span>
+{% endif %}

@@ -10,3 +10,11 @@ contributors:
   contents:
     - raid-contributors.css
   output: auscope_raid/%(version)s-raid-contributors.css
+
+contributor-editor:
+  contents:
+    - raid-contributor-editor.js
+  output: auscope_raid/%(version)s-raid-contributor-editor.js
+  extra:
+    preload:
+      - base/main

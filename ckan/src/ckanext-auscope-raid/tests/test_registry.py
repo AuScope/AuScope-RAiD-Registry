@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -167,6 +168,77 @@ def test_action_api_contributor_position_history(clients, record):
     result(admin, "package_patch", {"id": record_id, "raid_contributors": [replacement]})
     shown = result(anonymous, "package_show", {"id": record_id})
     assert json.loads(shown["raid_contributors"]) == [replacement]
+
+
+def test_action_api_rejects_contributors_with_equivalent_pids(clients, record):
+    person = record["raid_contributors"][0]
+    invalid = errors(clients[0], "package_create", {
+        **record, "raid_contributors": [person, {**person, "id": "0000000218250097"}],
+    })
+    assert "Identifier is already listed" in str(invalid["raid_contributors"])
+
+
+def test_contributor_contact_is_private_and_can_be_edited(runtime, clients, record):
+    admin, anonymous = clients
+    email = "private-contributor-42@example.test"
+    person = {
+        **record["raid_contributors"][0],
+        "contributor_honoury_title": "Dr",
+        "contributor_name": "Alex Taylor",
+        "contributor_email": email,
+    }
+    invalid = errors(admin, "package_create", {
+        **record, "raid_contributors": [{**person, "contributor_email": "two@bad addresses"}],
+    })
+    assert "Enter a valid email address" in str(invalid)
+    created = result(admin, "package_create", {**record, "raid_contributors": [person]})
+    assert json.loads(created["raid_contributors"])[0]["contributor_email"] == email
+    reader_name = f"reader-{uuid4().hex[:12]}"
+    user = result(admin, "user_create", {
+        "name": reader_name, "email": f"{reader_name}@example.test",
+        "password": uuid4().hex,
+    })
+    token = result(admin, "api_token_create", {"user": user["name"], "name": "read"})["token"]
+    reader = runtime.request.new_context(base_url=URL, extra_http_headers={"Authorization": token})
+    try:
+        for client in (anonymous, reader):
+            raw = action(client, "package_show", {"id": created["id"], "use_default_schema": True})
+            assert raw.ok and email not in raw.text() and "_auscope_contact_ref" not in raw.text()
+            public = result(client, "package_show", {"id": created["id"]})
+            shown = json.loads(public["raid_contributors"])[0]
+            assert shown["contributor_name"] == "Alex Taylor"
+            assert "contributor_email" not in shown
+            assert email not in client.get(f"/raid/{created['name']}").text()
+            assert client.get(f"/raid/contributors/orcid-email?package_id={created['id']}").status == 403
+        for client in (anonymous, admin):
+            found = result(client, "package_search", {"fq": f"name:{created['name']}"})
+            assert found["count"] == 1 and email not in json.dumps(found)
+            assert "_auscope_contact_ref" not in json.dumps(found)
+            assert result(client, "package_search", {"q": f'"{email}"'})["count"] == 0
+        result(admin, "organization_member_create", {
+            "id": record["owner_org"], "username": user["name"], "role": "editor",
+        })
+        editable = result(reader, "package_show", {"id": created["id"]})
+        assert json.loads(editable["raid_contributors"])[0]["contributor_email"] == email
+        editor_response = action(reader, "package_show", {"id": created["id"]})
+        assert "no-store" in editor_response.headers["cache-control"]
+        assert email not in reader.get(f"/raid/{created['name']}").text()
+        patched = result(admin, "package_patch", {"id": created["id"], "notes": "Unrelated edit"})
+        assert json.loads(patched["raid_contributors"])[0]["contributor_email"] == email
+        changed = "new-editor-address@example.test"
+        patched = result(admin, "package_patch", {
+            "id": created["id"], "raid_contributors": [{**person, "contributor_email": changed}],
+        })
+        assert json.loads(patched["raid_contributors"])[0]["contributor_email"] == changed
+        reloaded = result(admin, "package_show", {"id": created["id"]})
+        assert json.loads(reloaded["raid_contributors"])[0]["contributor_email"] == changed
+        result(admin, "package_patch", {
+            "id": created["id"], "raid_contributors": [{**person, "contributor_email": ""}],
+        })
+        reloaded = result(admin, "package_show", {"id": created["id"]})
+        assert "contributor_email" not in json.loads(reloaded["raid_contributors"])[0]
+    finally:
+        reader.dispose()
 
 
 @pytest.mark.parametrize(("positions", "message"), [
@@ -653,21 +725,22 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.locator("#field-raid_description_language").fill("fra")
         page.get_by_role("button", name="Add Contributor", exact=True).click()
         page.locator('[name="raid_contributors-1-id"]').fill(ORCID)
-        page.locator('[name="raid_contributors-1-leader"]').select_option("yes")
-        page.locator('[name="raid_contributors-1-contact"]').select_option("yes")
-        page.locator(f'[name="raid_contributors-1-roles"][value="{ROLE}"]').check()
-        positions = page.locator('[data-module-field-name="raid_contributor_positions"]')
-        add_position = positions.get_by_role("button", name="Add Position", exact=True)
+        for label in ("Project leader", "Project contact"):
+            checkbox = page.get_by_role("checkbox", name=label)
+            expect(checkbox).not_to_be_checked()
+            checkbox.check()
+        page.locator('[name="raid_contributors-1-roles"]').select_option(ROLE, force=True)
+        positions = page.locator('[data-position-editor]').first
+        add_position = positions.get_by_role("button", name="Add position", exact=True)
         for index, (position, start, end) in enumerate(
             [(COLLABORATOR, "2022", "2024-04"), (POSITION, "2024-02", "")], 1,
         ):
             add_position.press("Enter")
-            pid = page.locator(f'[name="raid_contributor_positions-{index}-contributor"]')
-            expect(pid).to_be_focused()
-            pid.fill(ORCID)
-            page.locator(f'[name="raid_contributor_positions-{index}-id"]').select_option(position)
-            page.locator(f'[name="raid_contributor_positions-{index}-startDate"]').fill(start)
-            page.locator(f'[name="raid_contributor_positions-{index}-endDate"]').fill(end)
+            choice = page.locator(f'[name="raid_contributors-1-position-{index}-id"]')
+            expect(choice).to_be_focused()
+            choice.select_option(position)
+            page.locator(f'[name="raid_contributors-1-position-{index}-startDate"]').fill(start)
+            page.locator(f'[name="raid_contributors-1-position-{index}-endDate"]').fill(end)
 
         titles = page.locator('[data-module-field-name="raid_titles"]')
         for index, label in enumerate(("Browser first title", "Browser second title"), 1):
@@ -739,12 +812,14 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.locator("#raid-form-contributors").get_by_text(
             "Contributor 1, position 2: Position periods must not overlap.", exact=True,
         )).to_be_visible()
-        page.locator('[name="raid_contributor_positions-1-endDate"]').fill("2024-01")
+        expect(page.get_by_role("checkbox", name="Project leader")).to_be_checked()
+        expect(page.get_by_role("checkbox", name="Project contact")).to_be_checked()
+        page.locator('[name="raid_contributors-1-position-1-endDate"]').fill("2024-01")
         page.locator('[name="raid_titles-2-end"]').fill("2024-01")
         objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
-        expect(page.get_by_role("link", name="Research Activity", exact=True)).to_be_visible()
+        expect(page.get_by_role("link", name="Research Activity")).to_be_visible()
         expect(page.get_by_role("link", name=ORCID)).to_be_visible()
         expect(page.get_by_text("Co-investigator or Collaborator (2022 – 2024-01)")).to_be_visible()
         expect(page.get_by_text("Principal or Chief Investigator (2024-02 – Ongoing)")).to_be_visible()
@@ -772,8 +847,11 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         titles.locator("[data-composite-remove]").first.click()
         expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
         expect(page.locator('[name="raid_titles-1-language"]')).to_have_value("deu")
-        positions.locator("[data-composite-remove]").first.click()
-        expect(page.locator('[name="raid_contributor_positions-1-startDate"]')).to_have_value("2024-02")
+        positions.locator("xpath=ancestor::fieldset[@data-composite-row]").locator(
+            "[data-composite-toggle]",
+        ).click()
+        positions.locator("[data-position-remove]").first.click()
+        expect(page.locator('[name="raid_contributors-1-position-1-startDate"]')).to_have_value("2024-02")
         page.locator("#field-title").fill("Current browser title")
         page.locator('.form-actions button[name="save"]').last.click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
@@ -889,6 +967,257 @@ def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, re
         page.get_by_role("button", name="Update Research Activity").click()
         expect(page).to_have_url(f"{URL}/raid/{created['name']}")
         assert not result(admin, "package_show", {"id": created["id"]}).get("raid_titles")
+    finally:
+        browser.close()
+
+
+@pytest.mark.parametrize("width", [1200, 390, 320])
+def test_browser_edit_contributor_flags(runtime, clients, record, width):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    first = record["raid_contributors"][0]
+    second = {
+        "id": "https://orcid.org/0000-0002-1694-233X",
+        "position": [{"id": COLLABORATOR, "startDate": "2024"}],
+    }
+    created = result(admin, "package_create", {
+        **record, "raid_contributors": [first, second],
+    })
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL, viewport={"width": width, "height": 960})
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        edit_url = f"/raid/edit/{created['name']}"
+        page.goto(edit_url)
+        group = page.locator(".raid-contributors")
+        rows = group.locator("[data-composite-row]")
+        toggle = rows.first.locator("[data-composite-toggle]")
+        toggle.click()
+        flags = rows.first.get_by_role("group", name="Project responsibilities")
+        leader = flags.get_by_role("checkbox", name="Project leader")
+        contact = flags.get_by_role("checkbox", name="Project contact")
+        expect(leader).to_be_checked()
+        expect(contact).to_be_checked()
+        leader_box = leader.bounding_box()
+        contact_box = contact.bounding_box()
+        if width >= 390:
+            assert contact_box["y"] == leader_box["y"]
+            assert contact_box["x"] > leader_box["x"]
+        else:
+            assert contact_box["y"] >= leader_box["y"]
+        assert page.evaluate("document.documentElement.scrollWidth") == width
+        expect(toggle).to_contain_text("Leader")
+        expect(toggle).to_contain_text("Contact")
+        leader.uncheck()
+        contact.uncheck()
+        expect(toggle).not_to_contain_text("Leader")
+        expect(toggle).not_to_contain_text("Contact")
+        save = page.get_by_role("button", name="Update Research Activity")
+        save.click()
+        expect(group.get_by_text("Flag at least one contributor as project leader.", exact=True)).to_be_visible()
+        expect(group.get_by_text("Flag at least one contributor as project contact.", exact=True)).to_be_visible()
+        expect(leader).to_be_visible()
+        expect(leader).not_to_be_checked()
+        expect(contact).not_to_be_checked()
+
+        for label in ("Project leader", "Project contact"):
+            checkbox = rows.last.get_by_role("checkbox", name=label)
+            expect(checkbox).not_to_be_checked()
+            checkbox.check()
+        rows.last.get_by_role("button", name="Move contributor up").click()
+        expect(leader).to_have_attribute("name", "raid_contributors-1-leader")
+        expect(leader).to_be_checked()
+        expect(contact).to_be_checked()
+        save.click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        shown = result(admin, "package_show", {"id": created["id"]})
+        saved = json.loads(shown["raid_contributors"])
+        assert [row["id"] for row in saved] == [second["id"], first["id"]]
+        assert saved[0]["leader"] == saved[0]["contact"] == "yes"
+        assert saved[1]["leader"] == saved[1]["contact"] == ""
+
+        page.goto(edit_url)
+        rows.first.locator("[data-composite-toggle]").click()
+        rows.last.locator("[data-composite-toggle]").click()
+        expect(leader).to_be_checked()
+        expect(contact).to_be_checked()
+        expect(rows.last.get_by_role("checkbox", name="Project leader")).not_to_be_checked()
+        expect(rows.last.get_by_role("checkbox", name="Project contact")).not_to_be_checked()
+    finally:
+        browser.close()
+
+
+def test_browser_contributor_picker_and_card_reordering(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    first = {**record["raid_contributors"][0], "imported": {"source": "legacy"}}
+    second = {
+        "id": "https://orcid.org/0000-0002-1694-233X", "label": "Alex Taylor",
+        "description": "Example Research Institute",
+    }
+    created = result(admin, "package_create", {**record, "raid_contributors": [first]})
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL, viewport={"width": 1220, "height": 1000})
+    lookup_errors = []
+    page.on("pageerror", lambda error: lookup_errors.append(str(error)))
+    endpoint = "**/api/auscope-core/v1/contributors/orcid?*"
+    page.route(endpoint, lambda route: route.fulfill(json={"items": [
+        {"id": ORCID, "label": "Alex Taylor", "description": "Example University"}, second,
+    ]}))
+    page.route("**/api/auscope-core/v1/contributors/orcid/lookup?*", lambda route: route.fulfill(
+        json={"item": second if "233X" in route.request.url else {"id": ORCID, "label": "Alex Taylor"}},
+    ))
+    screenshots = os.environ.get("RAID_CONTRIBUTOR_SCREENSHOTS")
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        page.goto(f"/raid/edit/{created['name']}")
+        group = page.locator('.raid-contributors')
+        if not group.locator('[data-vocabulary-input]').count():
+            pytest.skip("Requires the Core contributor picker development override.")
+        rows = group.locator('[data-composite-row]')
+        group.get_by_role("button", name="Add Contributor", exact=True).click()
+        rows.last.locator(".auscope-core-contributor-picker .select2-selection").click()
+        search = page.locator(".select2-container--open .select2-search__field")
+        search.fill("Alex Taylor")
+        option = page.get_by_role("option", name="Example Research Institute", exact=False)
+        expect(option).to_be_visible()
+        expect(rows.last.locator("[data-contributor-input]")).to_have_value("")
+        if screenshots:
+            page.screenshot(path=Path(screenshots) / "contributor-lookup.png")
+        option.click()
+        expect(rows.last.locator("[data-contributor-input]")).to_have_value(second["id"])
+        rows.last.get_by_role("button", name="Add position", exact=True).press("Enter")
+        rows.last.locator('[data-position-field="id"]').select_option(COLLABORATOR)
+        rows.last.locator('[data-position-field="startDate"]').fill("2024-02")
+        roles = rows.last.locator('[data-contributor-roles] + .select2-container')
+        roles.locator(".select2-search__field").fill("Investigation")
+        page.get_by_role("option", name="Investigation", exact=True).click()
+        roles.locator(".select2-search__field").fill("Supervision")
+        page.get_by_role("option", name="Supervision", exact=True).click()
+        expect(roles).to_contain_text("Investigation")
+        expect(roles).to_contain_text("Supervision")
+        rows.last.get_by_role("button", name="Move contributor up").click()
+        expect(rows.first.locator("[data-contributor-input]")).to_have_value(second["id"])
+        expect(rows.first.locator('[data-position-field="startDate"]')).to_have_value("2024-02")
+        if screenshots:
+            group.screenshot(path=Path(screenshots) / "contributor-management.png")
+            page.set_viewport_size({"width": 380, "height": 880})
+            group.screenshot(path=Path(screenshots) / "contributor-management-mobile.png")
+            page.set_viewport_size({"width": 1220, "height": 1000})
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        saved = json.loads(result(admin, "package_show", {"id": created["id"]})["raid_contributors"])
+        assert [row["id"] for row in saved] == [second["id"], first["id"]]
+        assert saved[0]["roles"] == [ROLE, SECOND_ROLE]
+        assert saved[0]["position"][0]["startDate"] == "2024-02"
+        assert saved[1]["imported"] == first["imported"]
+        assert all("label" not in row for row in saved)
+        page.unroute(endpoint)
+        page.route(endpoint, lambda route: route.fulfill(status=503, json={"error": {}}))
+        page.goto(f"/raid/edit/{created['name']}")
+        rows.first.locator("[data-composite-toggle]").click()
+        expect(rows.first.locator("[data-contributor-input]")).to_have_value(second["id"])
+        rows.first.locator(".auscope-core-contributor-picker .select2-selection").click()
+        search.fill("Unavailable")
+        expect(rows.first.locator("[data-vocabulary-status]")).to_contain_text("temporarily unavailable")
+        assert not lookup_errors
+    finally:
+        browser.close()
+
+
+def test_browser_contributor_details_are_saved_privately(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    person = {
+        **record["raid_contributors"][0], "contributor_honoury_title": "Dr",
+        "contributor_name": "Original name", "contributor_email": "old-address@example.test",
+        "imported": {"source": "example"},
+    }
+    created = result(admin, "package_create", {**record, "raid_contributors": [person]})
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL, viewport={"width": 1240, "height": 1000})
+    pid = "https://orcid.org/0000-0002-1694-233X"
+    researcher = {"id": pid, "label": "Alex Taylor", "description": "Example Research Institute"}
+    page.route("**/api/auscope-core/v1/contributors/orcid?*", lambda route: route.fulfill(
+        json={"items": [researcher]},
+    ))
+    page.route("**/api/auscope-core/v1/contributors/orcid/lookup?*", lambda route: route.fulfill(
+        status=503, json={"error": {}},
+    ))
+    page.route("**/raid/contributors/orcid-email?*", lambda route: route.fulfill(
+        json={"email": "alex.taylor@example.test"},
+    ))
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        edit_url = f"/raid/edit/{created['name']}"
+        page.goto(edit_url)
+        card = page.locator('.raid-contributors [data-composite-row]').first
+        if not card.locator("[data-vocabulary-input]").count():
+            pytest.skip("Requires local Core contributor picker.")
+        scoped_lookup = page.request.get(
+            f"/raid/contributors/orcid-email?package_id={created['id']}&id=invalid",
+        )
+        assert scoped_lookup.status in (400, 503)
+        cache = scoped_lookup.headers["cache-control"]
+        assert "no-store" in cache and "private" in cache and "public" not in cache
+        card.locator("[data-composite-toggle]").click()
+        expect(card.get_by_label("Contributor email")).to_have_value(person["contributor_email"])
+        expect(card.get_by_label("Contributor name")).to_have_value(person["contributor_name"])
+        card.locator(".auscope-core-contributor-picker .select2-selection").click()
+        search = page.locator(".select2-container--open .select2-search__field")
+        search.fill("Taylor")
+        page.get_by_role("option", name="Alex Taylor", exact=False).click()
+        expect(card.get_by_label("Contributor name")).to_have_value("Alex Taylor")
+        expect(card.get_by_label("Honorific title")).to_have_value("")
+        expect(card.get_by_label("Contributor email")).to_have_value("")
+        expect(card.get_by_text("From ORCID.")).to_be_visible()
+        card.get_by_label("Honorific title").fill("Prof")
+        card.get_by_role("button", name="Use public ORCID email").click()
+        expect(card.get_by_label("Contributor email")).to_have_value("alex.taylor@example.test")
+        screenshots = os.environ.get("RAID_CONTRIBUTOR_DETAILS_SCREENSHOTS")
+        if screenshots:
+            card.screenshot(path=Path(screenshots) / "contributor-details.png")
+            page.set_viewport_size({"width": 390, "height": 900})
+            card.screenshot(path=Path(screenshots) / "contributor-details-mobile.png")
+            page.set_viewport_size({"width": 1240, "height": 1000})
+        save = page.get_by_role("button", name="Update Research Activity")
+        save.click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        expect(page.get_by_text("Alex Taylor", exact=True)).to_be_visible()
+        assert "alex.taylor@example.test" not in page.content()
+        page.goto(edit_url)
+        card.locator("[data-composite-toggle]").click()
+        expect(card.get_by_label("Contributor name")).to_have_value("Alex Taylor")
+        expect(card.get_by_label("Contributor email")).to_have_value("alex.taylor@example.test")
+        card.get_by_label("Contributor name").fill("Alexandra Taylor")
+        expect(card.get_by_text("Entered manually.")).to_be_visible()
+        card.get_by_label("Contributor email").fill("contact@example.test")
+        save.click()
+        expect(page.get_by_text("Alexandra Taylor", exact=True)).to_be_visible()
+        saved = json.loads(result(admin, "package_show", {"id": created["id"]})["raid_contributors"])[0]
+        assert saved["id"] == pid
+        assert saved["contributor_honoury_title"] == "Prof"
+        assert saved["contributor_email"] == "contact@example.test"
+        assert saved["contributor_name_source"] == "manual"
+        assert saved["imported"] == person["imported"]
+        assert saved["roles"] == person["roles"]
+        assert saved["position"][0]["id"] == person["position"]
+        assert saved["leader"] == saved["contact"] == "yes"
     finally:
         browser.close()
 

@@ -1,8 +1,14 @@
 {% asset 'auscope_raid/contributors' %}
-{% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
-    field=field, data=data, errors=errors %}
-
-{# Submit an empty row so removing every position is distinguishable from API omission. #}
-<input type="hidden" name="{{ field.position_history.field_name }}-0-id" value="">
-{% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
-    field=field.position_history, data=h.raid_contributor_position_form_data(field, data), errors=errors %}
+{% asset 'auscope_raid/contributor-editor' %}
+{% set form_field, form_data = h.raid_contributor_form(field, data) %}
+<div class="raid-contributors" data-module="raid-contributor-editor"
+     {% if h.raid_orcid_email_available() %}
+     data-module-email-endpoint="{{ h.url_for('auscope_raid_contributors.orcid_public_email') }}"
+     {% endif %}
+     data-module-package-id="{{ data.get('id', '') }}"
+     data-module-default-orcid-host="{{ h.raid_contributor_orcid_host() }}"
+     data-module-leader-label="{{ _('Leader') }}"
+     data-module-contact-label="{{ _('Contact') }}">
+  {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+      field=form_field, data=form_data, errors=errors %}
+</div>

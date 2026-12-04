@@ -1,0 +1,35 @@
+{% asset 'auscope_raid/contributors' %}
+{% set rows = h.composite_repeating_get_value_dict_list(field.field_name, field.subfields, data, 0, false) %}
+{% set positions_field = field.subfields|selectattr('field_name', 'equalto', 'position')|first %}
+{% set roles_field = field.subfields|selectattr('field_name', 'equalto', 'roles')|first %}
+<ul class="raid-contributor-display list-unstyled">
+  {% for row in rows %}
+    {% set current = h.raid_current_contributor_position(row) %}
+    <li>
+      <details{% if rows|length == 1 %} open{% endif %}>
+        <summary>
+          {% if row.contributor_honoury_title %}<span>{{ row.contributor_honoury_title }}</span>{% endif %}
+          {% if row.contributor_name %}<span>{{ row.contributor_name }}</span>{% endif %}
+          {% snippet 'scheming/display_snippets/raid_contributor_id.html', value=row.id, saved_name=row.contributor_name %}
+          {% if current %}<span>{{ h.scheming_choices_label(positions_field.choices, current.id) }}</span>{% endif %}
+          {% if row.leader == 'yes' %}<span>{{ _('Leader') }}</span>{% endif %}
+          {% if row.contact == 'yes' %}<span>{{ _('Contact') }}</span>{% endif %}
+        </summary>
+        <dl>
+          <dt>{{ _('Position history') }}</dt>
+          <dd>{% snippet 'scheming/display_snippets/raid_contributor_positions.html', field=positions_field, composite_row=row %}</dd>
+          {% if row.roles %}
+            <dt>{{ _('CRediT roles') }}</dt>
+            <dd>
+              {% for role in row.roles if h.composite_is_list(row.roles) %}
+                {{ h.scheming_choices_label(roles_field.choices, role) }}{% if not loop.last %}, {% endif %}
+              {% else %}
+                {{ h.scheming_choices_label(roles_field.choices, row.roles) }}
+              {% endfor %}
+            </dd>
+          {% endif %}
+        </dl>
+      </details>
+    </li>
+  {% endfor %}
+</ul>
