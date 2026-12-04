@@ -2,6 +2,7 @@
 
 {% block wrapper_class %}
   {{ super() }}{% if dataset_type == 'raid' and 'auscope_core_form_page_available' in h %} auscope-core-form-page{% endif %}
+  {%- if dataset_type == 'raid' and 'auscope_core_form_controls_available' in h %} auscope-core-form-compact{% endif %}
 {% endblock %}
 
 {% block primary_content_inner %}

@@ -697,6 +697,11 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         related_url = objects.locator("[data-composite-row]").first.get_by_label(
             "Persistent identifier URL",
         )
+        if page.locator(".auscope-core-form-compact").count():
+            expect(related_url).to_have_css("font-size", "16px")
+            expect(objects.get_by_role("button", name="Add related object")).to_have_css(
+                "font-size", "15px",
+            )
         related_url.fill("not a URL")
         related_toggle = objects.locator("[data-composite-row]").first.locator("[data-composite-toggle]")
         related_toggle.press("Enter")

@@ -1,6 +1,9 @@
 {% ckan_extends %}
 
 {% block basic_fields %}
+  {% if dataset_type == 'raid' and 'auscope_core_form_controls_available' in h %}
+    {% asset 'auscope_core/auscope-core-form-controls-css' %}
+  {% endif %}
   {% set schema = h.scheming_get_dataset_schema(dataset_type) if dataset_type == 'raid' else none %}
   {% if schema and schema.get('form_groups') and 'auscope_core_form_groups' in h %}
     {% from 'snippets/auscope_core/form_group.html' import form_group %}
