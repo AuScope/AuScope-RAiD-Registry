@@ -27,18 +27,10 @@
             {% do data.__setitem__(field.field_name, field.default) %}
           {% endif %}
         {% endif %}
-        {% if field.field_name == 'raid_titles' %}
-          {% set subfields = [] %}
-          {% for key in ['text', 'type', 'language', 'start', 'end'] %}
-            {% set subfield = field.subfields | selectattr('field_name', 'equalto', key) | first %}
-            {% set placeholder = 'eng' if key == 'language' else '' %}
-            {% do subfields.append(subfield if key in ['start', 'end'] else
-                dict(subfield, form_placeholder=placeholder, help_text='')) %}
-          {% endfor %}
-          {% set titles = dict(field, subfields=subfields,
-              help_text=_('For primary title history, enter the previous title’s dates and the current title’s start date.')) %}
-          {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
-              field=titles, data=data, errors=errors %}
+        {% if field.field_name in ['raid_titles', 'raid_descriptions'] %}
+          {% set current_start = schema.dataset_fields | selectattr('field_name', 'equalto', 'raid_title_start') | first %}
+          {% snippet 'scheming/form_snippets/raid_title_description.html',
+              field=field, data=data, errors=errors, current_start=current_start %}
         {% elif field.field_name in ['raid_organisations', 'raid_related_objects'] %}
           {% if field.field_name == 'raid_organisations' %}
             {% set field = dict(field,
@@ -49,14 +41,23 @@
         {% else %}
           {% if field.field_name == 'owner_org' %}
             {% set field = dict(field, label=_('Organisation')) %}
-          {% elif field.field_name == 'raid_title_start' %}
-            {% set field = dict(field, label=_('Title start date')) %}
-          {% elif field.field_name == 'raid_title_language' %}
-            {% set field = dict(field, label=_('Title language'), help_text=_('ISO 639-3, e.g. eng')) %}
           {% endif %}
+          {% if field.field_name in ['title', 'notes'] %}<div class="raid-counted-primary">{% endif %}
           {% snippet 'scheming/snippets/form_field.html',
             field=field, data=data, errors=errors, licenses=c.licenses,
             entity_type='dataset', object_type=dataset_type %}
+          {% if field.field_name in ['title', 'notes'] %}
+            {% set limit = 100 if field.field_name == 'title' else 1000 %}
+            <p class="raid-character-count" id="field-{{ field.field_name }}-count"
+               data-count-for="field-{{ field.field_name }}" data-limit="{{ limit }}">
+              {{ (data.get(field.field_name) or '') | trim | length }} / {{ limit }}
+            </p>
+            <p class="raid-text-error" id="field-{{ field.field_name }}-client-error" hidden></p>
+            {% set language_error = h.auscope_composite_error_list(errors,
+                'raid_title_language' if field.field_name == 'title' else 'raid_description_language') %}
+            {% for message in language_error %}<p class="raid-text-error" role="alert">{{ message }}</p>{% endfor %}
+            </div>
+          {% endif %}
         {% endif %}
       {% endfor %}
     {% endmacro %}
@@ -72,6 +73,15 @@
                   <div class="raid-ownership-access__{{ field.field_name }}">{{ render_fields([field]) }}</div>
                 {% endfor %}
               </div>
+            {% elif group.id in ['titles', 'descriptions'] %}
+              <div class="raid-metadata" data-module="raid-title-description"
+                   data-limit-message="{{ _('Use at most {limit} characters.') }}"
+                   data-primary-message="{{ _('Enter a primary description when adding other descriptions.') }}"
+                   data-required-message="{{ _('Enter text.') }}">
+                {{ render_fields(group.fields) }}
+              </div>
+            {% elif group.id == 'activity-dates' %}
+              <div class="raid-metadata raid-metadata--activity-dates">{{ render_fields(group.fields) }}</div>
             {% else %}
               {{ render_fields(group.fields) }}
             {% endif %}

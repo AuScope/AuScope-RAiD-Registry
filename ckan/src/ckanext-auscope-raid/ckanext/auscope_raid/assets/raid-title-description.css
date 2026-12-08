@@ -1,0 +1,87 @@
+.raid-metadata .raid-character-count {
+  margin: .125rem 0 0;
+  color: var(--auscope-form-muted);
+  font-size: var(--auscope-form-help-size);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.raid-counted-primary > .form-group {
+  margin-block-end: 0;
+}
+
+.raid-counted-primary:not(:has(#field-notes[required])) .raid-summary-required {
+  display: none;
+}
+
+.raid-counted-primary,
+.raid-counted-field,
+.raid-metadata-type,
+.raid-metadata-list,
+.raid-metadata-card {
+  margin-block-end: .625rem;
+}
+
+.raid-metadata .raid-text-error {
+  margin: .25rem 0;
+  color: var(--auscope-form-error);
+}
+
+.raid-metadata :is(.form-control, textarea) {
+  inline-size: 100%;
+}
+
+.raid-metadata textarea {
+  resize: vertical;
+}
+
+.raid-metadata :is(.raid-counted-field, .raid-date-pair, .raid-metadata-type) label {
+  margin-block-end: .25rem;
+  font-weight: var(--auscope-form-heading-weight);
+}
+
+.raid-metadata-card {
+  position: relative;
+  background: var(--auscope-form-surface);
+}
+
+.raid-metadata-card > details > summary {
+  display: list-item;
+  padding: .5rem 6rem .5rem .75rem;
+  min-block-size: 2.5rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.raid-metadata-card__remove {
+  position: absolute;
+  inset-block-start: .25rem;
+  inset-inline-end: .375rem;
+}
+
+.raid-metadata-card__body {
+  padding: .625rem .75rem;
+  background: var(--bs-body-bg);
+  border-block-start: 1px solid var(--auscope-form-control-border);
+}
+
+.raid-advanced > summary {
+  padding-block: .375rem;
+  color: var(--auscope-form-muted);
+  font-weight: var(--auscope-form-heading-weight);
+  cursor: pointer;
+}
+
+.raid-date-pair,
+.raid-metadata--activity-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem .875rem;
+}
+
+@media (max-width: 575px) {
+  .raid-date-pair,
+  .raid-metadata--activity-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
