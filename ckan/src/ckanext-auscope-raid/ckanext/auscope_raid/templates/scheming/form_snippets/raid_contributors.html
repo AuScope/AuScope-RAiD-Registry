@@ -1,4 +1,3 @@
-{% asset 'auscope_raid/contributors' %}
 {% asset 'auscope_raid/contributor-editor' %}
 {% set form_field, form_data = h.raid_contributor_form(field, data) %}
 <div class="raid-contributors" data-module="raid-contributor-editor"
@@ -7,8 +6,9 @@
      {% endif %}
      data-module-package-id="{{ data.get('id', '') }}"
      data-module-default-orcid-host="{{ h.raid_contributor_orcid_host() }}"
+     data-module-replace-message="{{ _('Replace this contributor identifier? The current name, honorific and email will be cleared when present. Roles, positions and project responsibilities will be kept.') }}"
      data-module-leader-label="{{ _('Leader') }}"
      data-module-contact-label="{{ _('Contact') }}">
   {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
-      field=form_field, data=form_data, errors=errors %}
+      field=form_field, data=form_data, errors=errors, hide_heading=true %}
 </div>

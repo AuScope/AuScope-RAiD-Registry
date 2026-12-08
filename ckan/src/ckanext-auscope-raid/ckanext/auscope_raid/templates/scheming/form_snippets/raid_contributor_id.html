@@ -5,8 +5,9 @@
 {% if 'auscope_core_contributor_picker_available' in h %}
   {% snippet 'snippets/auscope_core/contributor_picker.html',
       name=name, value=value, label=label, required=true, errors=sub_errors,
+      unified=true, initial_name=field_dict.get('contributor_name') or '',
       show_resolved_name=false,
-      help_text=_('Enter an existing ORCID iD or ISNI URL, or search ORCID below.') %}
+      help_text=_('Enter an ORCID iD or an ISNI URL.') %}
 {% else %}
   <label class="form-label" for="field-{{ name }}">{{ label }}</label>
   <input class="form-control" type="text" id="field-{{ name }}" name="{{ name }}"

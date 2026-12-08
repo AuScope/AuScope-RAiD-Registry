@@ -1,6 +1,9 @@
 {% ckan_extends %}
 
 {% block basic_fields %}
+  {% if dataset_type == 'raid' %}
+    {% asset 'auscope_raid/contributors' %}
+  {% endif %}
   {% if dataset_type == 'raid' and 'auscope_core_form_controls_available' in h %}
     {% asset 'auscope_core/auscope-core-form-controls-css' %}
   {% endif %}
@@ -24,9 +27,37 @@
             {% do data.__setitem__(field.field_name, field.default) %}
           {% endif %}
         {% endif %}
-        {% snippet 'scheming/snippets/form_field.html',
-          field=field, data=data, errors=errors, licenses=c.licenses,
-          entity_type='dataset', object_type=dataset_type %}
+        {% if field.field_name == 'raid_titles' %}
+          {% set subfields = [] %}
+          {% for key in ['text', 'type', 'language', 'start', 'end'] %}
+            {% set subfield = field.subfields | selectattr('field_name', 'equalto', key) | first %}
+            {% set placeholder = 'eng' if key == 'language' else '' %}
+            {% do subfields.append(subfield if key in ['start', 'end'] else
+                dict(subfield, form_placeholder=placeholder, help_text='')) %}
+          {% endfor %}
+          {% set titles = dict(field, subfields=subfields,
+              help_text=_('For primary title history, enter the previous title’s dates and the current title’s start date.')) %}
+          {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+              field=titles, data=data, errors=errors %}
+        {% elif field.field_name in ['raid_organisations', 'raid_related_objects'] %}
+          {% if field.field_name == 'raid_organisations' %}
+            {% set field = dict(field,
+                help_text=_('Add a row for each period in an organisation’s role history.')) %}
+          {% endif %}
+          {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+              field=field, data=data, errors=errors, hide_heading=true %}
+        {% else %}
+          {% if field.field_name == 'owner_org' %}
+            {% set field = dict(field, label=_('Organisation')) %}
+          {% elif field.field_name == 'raid_title_start' %}
+            {% set field = dict(field, label=_('Title start date')) %}
+          {% elif field.field_name == 'raid_title_language' %}
+            {% set field = dict(field, label=_('Title language'), help_text=_('ISO 639-3, e.g. eng')) %}
+          {% endif %}
+          {% snippet 'scheming/snippets/form_field.html',
+            field=field, data=data, errors=errors, licenses=c.licenses,
+            entity_type='dataset', object_type=dataset_type %}
+        {% endif %}
       {% endfor %}
     {% endmacro %}
 
@@ -35,7 +66,15 @@
         {% if group.id %}
           {% call form_group('raid-form-' ~ group.id, h.scheming_language_text(group.heading),
               h.scheming_language_text(group.description) if group.description else none, group.expanded) %}
-            {{ render_fields(group.fields) }}
+            {% if group.id == 'access' %}
+              <div class="raid-ownership-access">
+                {% for field in group.fields %}
+                  <div class="raid-ownership-access__{{ field.field_name }}">{{ render_fields([field]) }}</div>
+                {% endfor %}
+              </div>
+            {% else %}
+              {{ render_fields(group.fields) }}
+            {% endif %}
           {% endcall %}
         {% else %}
           {{ render_fields(group.fields) }}

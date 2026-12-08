@@ -1,0 +1,41 @@
+{% import 'macros/form.html' as form %}
+{% set composite = parent is defined %}
+{% set name = name if composite else field.field_name %}
+{% set id = 'field-' ~ name %}
+{% set label = h.scheming_language_text(field.label) %}
+{% set value = value if composite else data.get(name, '') %}
+{% set required = h.scheming_field_required(field) %}
+{% set error = h.auscope_composite_error_list(errors, name) if composite else errors.get(name) %}
+{% set attrs = dict(field.get('form_attrs', {})) %}
+{% if error %}
+  {% do attrs.update({'aria-invalid': 'true'}) %}
+{% endif %}
+{% macro date_input() %}
+  {% snippet 'snippets/auscope_core/partial_date.html', id=id, name=name, label=label,
+      value=value, attrs=attrs, required=required, placeholder=h.scheming_language_text(field.form_placeholder) %}
+{% endmacro %}
+
+{% if composite %}
+  {% set descriptions = [] %}
+  {% if field.help_text %}{% do descriptions.append(id ~ '-help') %}{% endif %}
+  {% if error %}{% do descriptions.append(id ~ '-error') %}{% endif %}
+  {% if descriptions %}{% do attrs.update({'aria-describedby': descriptions | join(' ')}) %}{% endif %}
+  {% if required %}{% do attrs.update({'required': 'required', 'aria-required': 'true'}) %}{% endif %}
+  <label class="control-label" for="{{ id }}">
+    {{ label }}{% if required %} <span class="control-required">*</span>{% endif %}
+  </label>
+  {{ date_input() }}
+  {% if field.help_text %}
+    <p id="{{ id }}-help" class="help-block">{{ h.scheming_language_text(field.help_text) }}</p>
+  {% endif %}
+  {% if error %}
+    <div id="{{ id }}-error" class="auscope-composite__errors" role="alert">
+      {% for message in error %}<p>{{ message }}</p>{% endfor %}
+    </div>
+  {% endif %}
+{% else %}
+  {% call form.input_block(id, label, error, field.get('classes', ['control-medium']), is_required=required) %}
+    {{ date_input() }}
+    {% snippet 'scheming/form_snippets/help_text.html', field=field %}
+  {% endcall %}
+{% endif %}

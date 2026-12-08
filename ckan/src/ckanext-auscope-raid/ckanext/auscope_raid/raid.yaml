@@ -48,8 +48,9 @@ dataset_fields:
     preset: dataset_slug
   - field_name: raid_title_start
     label: Current primary title start date
+    form_snippet: raid_partial_date.html
     validators: raid_date ignore_empty
-    help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required when recording primary title history.
+    help_text: Required when recording primary title history.
   - field_name: raid_title_language
     label: Current primary title language
     validators: raid_language
@@ -79,12 +80,14 @@ dataset_fields:
             label: Alternative
       - field_name: start
         label: Title start date
+        form_snippet: raid_partial_date.html
         validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required for historical primary titles.
+        help_text: Required for historical primary titles.
       - field_name: end
         label: Title end date
+        form_snippet: raid_partial_date.html
         validators: raid_date
-        help_text: YYYY, YYYY-MM or YYYY-MM-DD. Required for historical primary titles.
+        help_text: Required for historical primary titles.
       - field_name: language
         label: Language
         validators: raid_language
@@ -132,13 +135,13 @@ dataset_fields:
         help_text: ISO 639-3 code, for example fra for French.
   - field_name: raid_start_date
     label: Research activity start date
+    form_snippet: raid_partial_date.html
     required: true
     validators: raid_date
-    help_text: YYYY, YYYY-MM or YYYY-MM-DD
   - field_name: raid_end_date
     label: Research activity end date
+    form_snippet: raid_partial_date.html
     validators: raid_date ignore_empty
-    help_text: YYYY, YYYY-MM or YYYY-MM-DD
   - field_name: raid_contributors
     label: Contributors
     row_label: Contributor
@@ -284,13 +287,13 @@ dataset_fields:
             label: Other Organisation
       - field_name: role_start
         label: Role start date
+        form_snippet: raid_partial_date.html
         required: true
         validators: raid_date
-        form_placeholder: YYYY, YYYY-MM or YYYY-MM-DD
       - field_name: role_end
         label: Role end date
+        form_snippet: raid_partial_date.html
         validators: raid_date
-        form_placeholder: YYYY, YYYY-MM or YYYY-MM-DD
   - field_name: raid_related_objects
     label: Related objects
     row_label: related object

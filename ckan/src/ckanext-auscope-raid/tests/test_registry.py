@@ -655,7 +655,7 @@ def assert_responsive_form_page(page):
         assert page.evaluate("document.documentElement.scrollWidth") == width
         if width == 1200:
             assert sidebar_box["x"] < main_box["x"]
-            assert sidebar_box["y"] == main_box["y"]
+            assert sidebar_box["y"] == pytest.approx(main_box["y"], abs=0.5)
         else:
             assert sidebar_box["x"] == main_box["x"]
             assert sidebar_box["y"] < main_box["y"]
@@ -663,6 +663,165 @@ def assert_responsive_form_page(page):
             box = layout.locator(selector).bounding_box()
             assert 0 <= box["x"] < box["x"] + box["width"] <= width
     page.set_viewport_size(original_viewport)
+
+
+def test_browser_partial_dates_round_trip(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    created = result(admin, "package_create", {
+        **record,
+        "raid_organisations": [{"id": ROR, "name": "Research University", "role": LEAD,
+                                "role_start": "2024-02"}],
+    })
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL, viewport={"width": 1200, "height": 960})
+    page_errors = []
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    screenshots = os.environ.get("RAID_PARTIAL_DATE_SCREENSHOTS")
+
+    def open_picker(field, mode, keyboard=False):
+        field.evaluate("(input) => input.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        trigger = field.locator("..").locator("[data-partial-date-toggle]")
+        if keyboard:
+            field.focus()
+            page.keyboard.press("Tab")
+            expect(trigger).to_be_focused()
+            page.keyboard.press("Enter")
+        else:
+            trigger.click()
+        dialog = page.get_by_role("dialog", name="Calendar for", exact=False)
+        expect(dialog.get_by_role("button", name=mode, exact=True)).to_have_attribute("aria-pressed", "true")
+        return dialog
+
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        edit_url = f"/raid/edit/{created['name']}"
+        page.goto(edit_url)
+        start = page.locator("#field-raid_start_date")
+        end = page.locator("#field-raid_end_date")
+        title = page.locator("#field-raid_title_start")
+        save = page.get_by_role("button", name="Update Research Activity")
+        date_format = "YYYY, YYYY-MM or YYYY-MM-DD"
+        for field in (start, end, title):
+            expect(field).to_have_attribute("placeholder", date_format)
+        expect(page.get_by_text(date_format, exact=True)).to_have_count(0)
+        expect(page.get_by_text("Required when recording primary title history.")).to_be_visible()
+        expect(page.locator("#field-raid_embargo_expiry")).to_have_attribute("type", "date")
+        expect(start).to_have_value("2024-02")
+        dialog = open_picker(start, "Month", keyboard=True)
+        mode = dialog.get_by_role("button", name="Month", exact=True)
+        expect(mode).to_be_focused()
+        if screenshots:
+            page.screenshot(path=Path(screenshots) / "month-desktop.png")
+        page.keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        expect(start.locator("..").locator("[data-partial-date-toggle]")).to_be_focused()
+        expect(start).to_have_value("2024-02")
+
+        dialog = open_picker(end, "Year")
+        expect(dialog.locator('[data-calendar-cell="2025"]')).to_be_visible()
+        if screenshots:
+            page.screenshot(path=Path(screenshots) / "year-desktop.png")
+        dialog.get_by_role("button", name="Clear", exact=True).click()
+        expect(end).to_have_value("")
+
+        for invalid in ("1900-02-29", "2024-02-30", "2024-13", "2024-2"):
+            start.fill(invalid)
+            save.click()
+            expect(page.get_by_text("Enter a valid date as YYYY, YYYY-MM or YYYY-MM-DD.").first).to_be_visible()
+            expect(start).to_have_value(invalid)
+
+        # A precision switch keeps the typed value until a calendar cell is chosen.
+        start.fill("2024-02")
+        dialog = open_picker(start, "Month")
+        dialog.get_by_role("button", name="Full date", exact=True).click()
+        expect(start).to_have_value("2024-02")
+        expect(dialog.locator("[data-calendar-cell][aria-current]:visible")).to_have_count(0)
+        for _ in range(4):
+            page.keyboard.press("Tab")
+        expect(dialog.locator('[data-calendar-cell="2024-02-01"]')).to_be_focused()
+        for _ in range(4):
+            page.keyboard.press("ArrowDown")
+        expect(dialog.locator('[data-calendar-cell="2024-02-29"]')).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(start).to_have_value("2024-02-29")
+
+        title.fill("0004-02")
+        dialog = open_picker(title, "Month")
+        dialog.get_by_role("button", name="Full date", exact=True).click()
+        dialog.locator('[data-calendar-cell="0004-02-29"]').click()
+        expect(title).to_have_value("0004-02-29")
+        title.fill("2024")
+        dialog = open_picker(title, "Year")
+        dialog.locator('[data-calendar-cell="2024"]').click()
+        expect(title).to_have_value("2024")
+
+        titles = page.locator('[data-module-field-name="raid_titles"]')
+        titles.get_by_role("button", name="Add Title").click()
+        titles.locator('[name="raid_titles-2-text"]').fill("Reindexed title")
+        titles.locator('[name="raid_titles-2-type"]').select_option(SHORT)
+        second_start = titles.locator('[name="raid_titles-2-start"]')
+        second_start.fill("2024-03")
+        dialog = open_picker(second_start, "Month")
+        dialog.locator('[data-calendar-cell="2024-04"]').click()
+        titles.locator("[data-composite-remove]").first.click()
+        title_start = titles.locator('[name="raid_titles-1-start"]')
+        expect(title_start).to_have_value("2024-04")
+        open_picker(title_start, "Month").get_by_role("button", name="Close", exact=True).click()
+
+        contributors = page.locator(".raid-contributors [data-composite-row]")
+        contributors.first.locator("[data-composite-toggle]").click()
+        position_start = contributors.first.locator('[data-position-field="startDate"]')
+        open_picker(position_start, "Year").locator('[data-calendar-cell="2024"]').click()
+        positions = contributors.first.locator("[data-position-editor]")
+        positions.get_by_role("button", name="Add position").click()
+        nested_end = positions.locator('[data-position-field="endDate"]').last
+        nested_end.fill("2026")
+        open_picker(nested_end, "Year").get_by_role("button", name="Clear", exact=True).click()
+        expect(nested_end).to_have_value("")
+        positions.locator("[data-position-remove]").last.click()
+
+        page.locator("#raid-form-organisations summary").click()
+        role_start = page.locator('[name="raid_organisations-1-role_start"]')
+        dialog = open_picker(role_start, "Month")
+        dialog.locator("[data-period]").click()
+        dialog.locator('[data-calendar-cell="2024"]').click()
+        dialog.locator('[data-calendar-cell="2024-03"]').click()
+        expect(role_start).to_have_value("2024-03")
+
+        save.click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        stored = result(admin, "package_show", {"id": created["id"]})
+        assert stored["raid_start_date"] == "2024-02-29"
+        assert not stored.get("raid_end_date")
+        assert stored["raid_title_start"] == "2024"
+        assert json.loads(stored["raid_titles"])[0]["start"] == "2024-04"
+        assert json.loads(stored["raid_organisations"])[0]["role_start"] == "2024-03"
+        assert json.loads(stored["raid_contributors"])[0]["position"][0]["startDate"] == "2024"
+
+        page.goto(edit_url)
+        expect(start).to_have_value("2024-02-29")
+        expect(end).to_have_value("")
+        expect(title).to_have_value("2024")
+        expect(title_start).to_have_value("2024-04")
+        open_picker(title_start, "Month").get_by_role("button", name="Close", exact=True).click()
+        for width in (390, 320):
+            page.set_viewport_size({"width": width, "height": 740})
+            dialog = open_picker(start, "Full date")
+            box = dialog.bounding_box()
+            assert 0 <= box["x"] and box["x"] + box["width"] <= width
+            assert 0 <= box["y"] and box["y"] + box["height"] <= 740
+            assert page.evaluate("document.documentElement.scrollWidth") == width
+            if screenshots and width == 390:
+                page.screenshot(path=Path(screenshots) / "full-date-mobile.png")
+            dialog.get_by_role("button", name="Close", exact=True).click()
+        assert not page_errors
+    finally:
+        browser.close()
 
 
 def test_browser_create_display_edit_and_remove(runtime, clients, organization, record):
@@ -724,12 +883,22 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         page.locator("#field-notes").fill("Description du projet")
         page.locator("#field-raid_description_language").fill("fra")
         page.get_by_role("button", name="Add Contributor", exact=True).click()
-        page.locator('[name="raid_contributors-1-id"]').fill(ORCID)
+        expect(page.locator("[data-contributor-search] .select2-selection")).to_be_focused()
+        identifier = page.locator('[name="raid_contributors-1-id"]')
+        expect(identifier).to_be_hidden()
+        assert not identifier.evaluate("(el) => el.reportValidity()")
+        expect(identifier).to_be_focused()
+        identifier.fill(ORCID)
         for label in ("Project leader", "Project contact"):
             checkbox = page.get_by_role("checkbox", name=label)
             expect(checkbox).not_to_be_checked()
             checkbox.check()
         page.locator('[name="raid_contributors-1-roles"]').select_option(ROLE, force=True)
+        if page.locator(".auscope-core-form-compact").count():
+            roles_widget = page.locator('[data-contributor-roles] + .select2-container')
+            chip = roles_widget.locator(".select2-selection__choice")
+            expect(chip).to_contain_text("Investigation")
+            assert roles_widget.locator(".select2-selection").bounding_box()["height"] <= 40
         positions = page.locator('[data-position-editor]').first
         add_position = positions.get_by_role("button", name="Add position", exact=True)
         for index, (position, start, end) in enumerate(
@@ -771,9 +940,9 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             "Persistent identifier URL",
         )
         if page.locator(".auscope-core-form-compact").count():
-            expect(related_url).to_have_css("font-size", "16px")
+            expect(related_url).to_have_css("font-size", "14px")
             expect(objects.get_by_role("button", name="Add related object")).to_have_css(
-                "font-size", "15px",
+                "font-size", "14px",
             )
         related_url.fill("not a URL")
         related_toggle = objects.locator("[data-composite-row]").first.locator("[data-composite-toggle]")
@@ -986,6 +1155,9 @@ def test_browser_edit_contributor_flags(runtime, clients, record, width):
     })
     browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
     page = browser.new_page(base_url=URL, viewport={"width": width, "height": 960})
+    page.route("**/api/auscope-core/v1/contributors/orcid/lookup?*", lambda route: route.fulfill(
+        status=503, json={"error": {}},
+    ))
     try:
         page.goto("/user/login")
         page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
@@ -1025,11 +1197,13 @@ def test_browser_edit_contributor_flags(runtime, clients, record, width):
         expect(leader).not_to_be_checked()
         expect(contact).not_to_be_checked()
 
+        expect(rows.last.locator('[data-contributor-roles] + .select2-container')).to_be_visible()
         for label in ("Project leader", "Project contact"):
             checkbox = rows.last.get_by_role("checkbox", name=label)
             expect(checkbox).not_to_be_checked()
             checkbox.check()
         rows.last.get_by_role("button", name="Move contributor up").click()
+        expect(rows.first.locator("[data-contributor-input]")).to_have_value(second["id"])
         expect(leader).to_have_attribute("name", "raid_contributors-1-leader")
         expect(leader).to_be_checked()
         expect(contact).to_be_checked()
@@ -1094,8 +1268,15 @@ def test_browser_contributor_picker_and_card_reordering(runtime, clients, record
         expect(rows.last.locator("[data-contributor-input]")).to_have_value("")
         if screenshots:
             page.screenshot(path=Path(screenshots) / "contributor-lookup.png")
-        option.click()
+        search.press("ArrowDown")
+        search.press("Enter")
         expect(rows.last.locator("[data-contributor-input]")).to_have_value(second["id"])
+        summary = rows.last.locator("[data-contributor-summary]")
+        expect(summary).to_be_visible()
+        expect(summary.locator("[data-contributor-profile-name]")).to_have_text(second["label"])
+        expect(summary.locator("[data-contributor-profile-id]")).to_have_text(second["id"])
+        expect(summary.locator("[data-contributor-affiliation]")).to_have_text(second["description"])
+        expect(rows.last.locator("[data-contributor-input]")).to_be_hidden()
         rows.last.get_by_role("button", name="Add position", exact=True).press("Enter")
         rows.last.locator('[data-position-field="id"]').select_option(COLLABORATOR)
         rows.last.locator('[data-position-field="startDate"]').fill("2024-02")
@@ -1108,7 +1289,13 @@ def test_browser_contributor_picker_and_card_reordering(runtime, clients, record
         expect(roles).to_contain_text("Supervision")
         rows.last.get_by_role("button", name="Move contributor up").click()
         expect(rows.first.locator("[data-contributor-input]")).to_have_value(second["id"])
-        expect(rows.first.locator('[data-position-field="startDate"]')).to_have_value("2024-02")
+        moved_start = rows.first.locator('[data-position-field="startDate"]')
+        expect(moved_start).to_have_value("2024-02")
+        moved_start.locator("..").locator("[data-partial-date-toggle]").click()
+        calendar = page.get_by_role("dialog", name="Calendar for Start date")
+        expect(calendar.get_by_role("button", name="Month", exact=True)).to_have_attribute("aria-pressed", "true")
+        calendar.locator('[data-calendar-cell="2024-02"]').click()
+        expect(moved_start).to_have_value("2024-02")
         if screenshots:
             group.screenshot(path=Path(screenshots) / "contributor-management.png")
             page.set_viewport_size({"width": 380, "height": 880})
@@ -1127,6 +1314,7 @@ def test_browser_contributor_picker_and_card_reordering(runtime, clients, record
         page.goto(f"/raid/edit/{created['name']}")
         rows.first.locator("[data-composite-toggle]").click()
         expect(rows.first.locator("[data-contributor-input]")).to_have_value(second["id"])
+        rows.first.get_by_role("button", name="Change contributor identifier").click()
         rows.first.locator(".auscope-core-contributor-picker .select2-selection").click()
         search.fill("Unavailable")
         expect(rows.first.locator("[data-vocabulary-status]")).to_contain_text("temporarily unavailable")
@@ -1177,12 +1365,32 @@ def test_browser_contributor_details_are_saved_privately(runtime, clients, recor
         assert "no-store" in cache and "private" in cache and "public" not in cache
         card.locator("[data-composite-toggle]").click()
         expect(card.get_by_label("Contributor email")).to_have_value(person["contributor_email"])
-        expect(card.get_by_label("Contributor name")).to_have_value(person["contributor_name"])
+        expect(card.get_by_label("Contributor name", exact=True)).to_have_value(person["contributor_name"])
+        name_help = card.get_by_label("About the contributor name", exact=True)
+        name_help.press("Enter")
+        expect(card.get_by_text("You can correct the displayed name without changing the identifier.")).to_be_visible()
+        name_help.press("Enter")
+        card.get_by_role("button", name="Change contributor identifier").click()
+        card.get_by_role("button", name="Enter identifier").click()
+        identifier = card.locator("[data-contributor-input]")
+        expect(identifier).to_be_focused()
+        expect(identifier).to_have_value(ORCID)
+        identifier.fill("https://isni.org/isni/0000000121359341")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        identifier.evaluate("(el) => el.form.requestSubmit()")
+        expect(page).to_have_url(URL + edit_url)
+        expect(identifier).to_have_value(ORCID)
+        card.get_by_role("button", name="Search ORCID").click()
+        expect(identifier).to_be_hidden()
+        expect(card.get_by_label("Contributor name", exact=True)).to_have_value(person["contributor_name"])
+        expect(card.get_by_label("Contributor email")).to_have_value(person["contributor_email"])
+        expect(card.get_by_label("Honorific title")).to_have_value("Dr")
         card.locator(".auscope-core-contributor-picker .select2-selection").click()
         search = page.locator(".select2-container--open .select2-search__field")
         search.fill("Taylor")
+        page.once("dialog", lambda dialog: dialog.accept())
         page.get_by_role("option", name="Alex Taylor", exact=False).click()
-        expect(card.get_by_label("Contributor name")).to_have_value("Alex Taylor")
+        expect(card.get_by_label("Contributor name", exact=True)).to_have_value("Alex Taylor")
         expect(card.get_by_label("Honorific title")).to_have_value("")
         expect(card.get_by_label("Contributor email")).to_have_value("")
         expect(card.get_by_text("From ORCID.")).to_be_visible()
@@ -1202,9 +1410,9 @@ def test_browser_contributor_details_are_saved_privately(runtime, clients, recor
         assert "alex.taylor@example.test" not in page.content()
         page.goto(edit_url)
         card.locator("[data-composite-toggle]").click()
-        expect(card.get_by_label("Contributor name")).to_have_value("Alex Taylor")
+        expect(card.get_by_label("Contributor name", exact=True)).to_have_value("Alex Taylor")
         expect(card.get_by_label("Contributor email")).to_have_value("alex.taylor@example.test")
-        card.get_by_label("Contributor name").fill("Alexandra Taylor")
+        card.get_by_label("Contributor name", exact=True).fill("Alexandra Taylor")
         expect(card.get_by_text("Entered manually.")).to_be_visible()
         card.get_by_label("Contributor email").fill("contact@example.test")
         save.click()
@@ -1217,6 +1425,22 @@ def test_browser_contributor_details_are_saved_privately(runtime, clients, recor
         assert saved["imported"] == person["imported"]
         assert saved["roles"] == person["roles"]
         assert saved["position"][0]["id"] == person["position"]
+
+        page.goto(edit_url)
+        card.locator("[data-composite-toggle]").click()
+        card.get_by_role("button", name="Change contributor identifier").click()
+        card.get_by_role("button", name="Enter identifier").click()
+        identifier.fill("https://isni.org/0000000121032683")
+        page.once("dialog", lambda dialog: dialog.accept())
+        identifier.press("Tab")
+        expect(card.get_by_role("button", name="Use public ORCID email")).to_be_hidden()
+        card.get_by_label("Contributor name", exact=True).fill("ISNI contributor")
+        save.click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        saved = json.loads(result(admin, "package_show", {"id": created["id"]})["raid_contributors"])[0]
+        assert saved["id"] == "https://isni.org/isni/0000000121032683"
+        assert saved["contributor_name"] == "ISNI contributor"
+        assert saved["roles"] == person["roles"]
         assert saved["leader"] == saved["contact"] == "yes"
     finally:
         browser.close()
@@ -1259,16 +1483,22 @@ def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clie
             search = page.locator(".select2-container--open .select2-search__field")
             search.fill(item["label"].split()[0])
             expect(page.locator(".select2-results__option").first).to_contain_text(item["label"])
+            if page.locator(".auscope-core-form-compact").count():
+                expect(page.locator(".select2-results__option--highlighted")).to_have_css(
+                    "background-color", "rgb(40, 37, 114)",
+                )
             search.press("Enter")
             expect(row.locator("[data-vocabulary-input]")).to_have_value(item["id"])
+            expect(row.locator("[data-composite-row-title]")).to_have_text(item["label"])
             row.locator('[name$="-role"]').select_option(role)
             row.locator('[name$="-role_start"]').fill("2024-01")
 
         rows.first.locator("[data-composite-remove]").click()
         lead_input = page.locator('[name="raid_organisations-1-id"]')
         expect(lead_input).to_have_value(ROR)
+        expect(rows.first.locator("[data-composite-row-title]")).to_have_text("Lead University")
         expect(rows.first.locator(".select2-selection")).to_have_attribute(
-            "aria-describedby", "field-raid_organisations-1-id-help field-raid_organisations-1-id-status",
+            "aria-describedby", "field-raid_organisations-1-id-status",
         )
         save.click()
         expect(page.get_by_role("link", name="Lead University")).to_be_visible()

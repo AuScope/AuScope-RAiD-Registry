@@ -282,8 +282,11 @@ clears the group. CKAN file and link resources are managed independently.
 - Titles allow 100 characters. Descriptions and access statements allow
   1,000 characters. Types, positions and CRediT roles use controlled lists.
   Contributor identifiers pass local syntax and check-digit checks.
-- Activity, title and position dates accept `YYYY`, `YYYY-MM` or
-  `YYYY-MM-DD`. Date range validation rejects an end date when it is
+- Activity, title, contributor position and organisation role dates accept
+  `YYYY`, `YYYY-MM` or `YYYY-MM-DD` through the shared Core partial-date
+  picker. Enter a date directly or choose Year, Month or Full date in the
+  calendar. The editor reopens with the precision that was saved.
+  Date range validation rejects an end date when it is
   unambiguously before the corresponding start date.
 - Embargoed records require explicit private CKAN visibility. Open access
   clears any supplied or stored embargo fields. Changing RAiD access to open

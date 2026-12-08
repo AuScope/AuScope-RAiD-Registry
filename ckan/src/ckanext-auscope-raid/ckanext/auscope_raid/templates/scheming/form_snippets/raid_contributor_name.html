@@ -1,12 +1,20 @@
 {% set source = field_dict.get('contributor_name_source') %}
-<label class="form-label" for="field-{{ name }}">{{ _('Contributor name') }}</label>
+<div class="raid-field-heading">
+  <label class="form-label" for="field-{{ name }}">{{ _('Contributor name') }}</label>
+  {% if 'auscope_core_field_help_available' in h %}
+    {% snippet 'snippets/auscope_core/field_help.html', label=_('About the contributor name'),
+        text=_('You can correct the displayed name without changing the identifier.') %}
+  {% endif %}
+</div>
 <input class="form-control" type="text" name="{{ name }}" id="field-{{ name }}"
        maxlength="200" value="{{ value or '' }}" data-raid-contributor-name
        aria-describedby="field-{{ name }}-help">
 <input type="hidden" name="{{ parent }}-{{ subfield_index }}-contributor_name_source"
        value="{{ source or '' }}" data-raid-name-source>
-<p class="form-text" id="field-{{ name }}-help">
-  {{ _('You can correct the displayed name without changing the identifier.') }}
+<p class="form-text" id="field-{{ name }}-help"{% if 'auscope_core_field_help_available' in h %} data-raid-name-status{% endif %}>
+  {% if 'auscope_core_field_help_available' not in h %}
+    {{ _('You can correct the displayed name without changing the identifier.') }}
+  {% endif %}
   <span data-raid-name-origin data-orcid="{{ _('From ORCID.') }}" data-manual="{{ _('Entered manually.') }}"
         role="status">{{ _('From ORCID.') if source == 'orcid' else _('Entered manually.') if value else '' }}</span>
 </p>

@@ -2,11 +2,9 @@
   overflow-wrap: anywhere;
 }
 
-#raid-form-contributors .raid-contributors .auscope-composite__heading h3 {
-  display: none;
-}
-
-.raid-contributors :is([data-composite-subfield="position"], [data-composite-subfield="leader"]) {
+.raid-contributors :is([data-composite-subfield="id"], [data-composite-subfield="roles"],
+    [data-composite-subfield="contributor_email"], [data-composite-subfield="position"],
+    [data-composite-subfield="leader"]) {
   grid-column: 1 / -1;
 }
 
@@ -28,24 +26,169 @@
   display: none;
 }
 
-.raid-contributor-history legend {
-  font-size: inherit;
-  font-weight: 600;
+.raid-field-heading {
+  position: relative;
+}
+
+.raid-email-heading,
+.raid-history-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem;
+}
+
+.raid-history-heading h4 {
+  margin: 0;
+  font-size: var(--auscope-form-label-size);
+  font-weight: var(--auscope-form-heading-weight);
+}
+
+.raid-history-heading [data-position-add],
+.raid-email-heading [data-raid-import-email] {
+  margin-inline-start: auto;
+}
+
+.auscope-core-form-compact .raid-email-heading [data-raid-import-email] {
+  min-block-size: 1.5rem;
+  padding: 0;
+}
+
+.raid-contributors [data-raid-import-email][hidden],
+.raid-contributors [data-raid-email-status]:empty,
+.raid-contributors [data-raid-name-status]:has(> [data-raid-name-origin]:empty),
+.raid-contributor-history:not(:has([data-position-row])) > .form-text {
+  display: none;
 }
 
 .raid-contributor-position {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: .75rem;
   align-items: end;
-  margin-block-end: 0.75rem;
+}
+
+.raid-contributor-position > :is(:first-child, button) {
+  grid-column: 1 / -1;
+}
+
+.raid-contributor-position > button {
+  justify-self: start;
 }
 
 .raid-contributor-order {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block-start: 0.5rem;
+  gap: 0.25rem;
+}
+
+.raid-contributor-summary {
+  display: block;
+  color: var(--auscope-form-muted);
+  font-size: var(--auscope-form-help-size);
+  font-weight: 400;
+}
+
+.raid-contributor-history [data-position-rows]:has([data-position-row]) {
+  display: grid;
+  gap: .75rem;
+  margin-block-start: .75rem;
+}
+
+#raid-form-organisations [data-composite-subfield="id"],
+#raid-form-related-objects :is([data-composite-subfield="id"], [data-composite-subfield="categories"]),
+#raid-form-activity [data-composite-subfield="text"],
+.raid-ownership-access :is([data-raid-embargo], .control-group:has(#field-raid_access_statement)) {
+  grid-column: 1 / -1;
+}
+
+#raid-form-organisations .auscope-core-vocabulary-picker {
+  margin-block-end: 0;
+}
+
+#raid-form-activity > .auscope-core-form-group-body,
+.raid-ownership-access,
+[data-raid-embargo]:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+
+#raid-form-activity > .auscope-core-form-group-body > *,
+.raid-ownership-access :is(.control-group, .form-group) {
+  margin-block: 0;
+}
+
+.raid-ownership-access__raid_access_type,
+.raid-ownership-access [data-module="raid-access"] {
+  display: contents;
+}
+
+.raid-ownership-access__owner_org {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+
+.raid-ownership-access .select2-container {
+  max-inline-size: 100%;
+}
+
+#raid-form-contributors > .auscope-core-form-group-body,
+#raid-form-organisations > .auscope-core-form-group-body {
+  container-type: inline-size;
+}
+
+@container (min-width: 28rem) {
+  #raid-form-contributors .auscope-composite__content {
+    grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 3fr);
+  }
+}
+
+@container (width < 28rem) {
+  #raid-form-contributors .auscope-composite__toggle {
+    flex-basis: 100%;
+  }
+
+  #raid-form-contributors .raid-contributor-order {
+    margin-inline-start: auto;
+  }
+
+  #raid-form-contributors .auscope-composite__remove {
+    margin-inline-start: 0;
+  }
+}
+
+@container (min-width: 28rem) and (width < 38rem) {
+  #raid-form-organisations [data-composite-subfield="role"] {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (min-width: 38rem) {
+  .raid-contributor-position {
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .raid-contributor-position > :is(:first-child, button) {
+    grid-column: auto;
+  }
+
+  #raid-form-organisations .auscope-composite__content {
+    grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  #raid-form-activity > .auscope-core-form-group-body,
+  .raid-ownership-access,
+  [data-raid-embargo]:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #raid-form-activity > .auscope-core-form-group-body
+    > :not(:has(:is(#field-raid_title_start, #field-raid_title_language, #field-raid_start_date, #field-raid_end_date))) {
+    grid-column: 1 / -1;
+  }
 }
 
 .raid-contributor-display summary {
@@ -59,15 +202,4 @@
 
 .raid-contributor-display dl {
   margin: 0.5rem 0 0.75rem;
-}
-
-@media (max-width: 767px) {
-  .raid-contributor-position {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .raid-contributor-position > :first-child,
-  .raid-contributor-position > button {
-    grid-column: 1 / -1;
-  }
 }

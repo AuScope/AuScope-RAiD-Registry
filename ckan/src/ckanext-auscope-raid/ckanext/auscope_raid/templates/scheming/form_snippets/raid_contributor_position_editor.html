@@ -15,20 +15,33 @@
     {% for key, label in [('startDate', _('Start date')), ('endDate', _('End date'))] %}
       <div>
         <label class="form-label" for="field-{{ prefix }}-{{ key }}" data-position-label="{{ key }}">{{ label }}</label>
-        <input type="text" class="form-control" id="field-{{ prefix }}-{{ key }}"
-               data-position-field="{{ key }}" name="{{ prefix }}-{{ key }}"
-               aria-describedby="field-{{ name }}-help"
-               value="{{ position.get(key) or '' }}" maxlength="10" placeholder="YYYY-MM-DD">
+        {% set attrs = {'data-position-field': key, 'maxlength': 10} %}
+        {% if key == 'endDate' %}
+          {% do attrs.update({'aria-describedby': 'field-' ~ name ~ '-help'}) %}
+        {% endif %}
+        {% snippet 'snippets/auscope_core/partial_date.html', id='field-' ~ prefix ~ '-' ~ key,
+            name=prefix ~ '-' ~ key, label=label, value=position.get(key) or '', attrs=attrs %}
       </div>
     {% endfor %}
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-position-remove>{{ _('Remove position') }}</button>
+    <button type="button" class="btn btn-outline-danger btn-sm auscope-core-action-remove" data-position-remove><i class="fa fa-minus" aria-hidden="true"></i> {{ _('Remove position') }}</button>
   </div>
 {% endmacro %}
-<fieldset class="raid-contributor-history" data-position-editor>
-  <legend>{{ _('Position history') }}</legend>
-  <p class="form-text" id="field-{{ name }}-help">
-    {{ _('Use YYYY, YYYY-MM or YYYY-MM-DD. Leave the end date blank for an ongoing position.') }}
-  </p>
+<div class="raid-contributor-history" data-position-editor role="group" aria-labelledby="field-{{ name }}-heading">
+  <div class="raid-field-heading raid-history-heading">
+    <h4 id="field-{{ name }}-heading">{{ _('Position history') }}</h4>
+    {% if 'auscope_core_field_help_available' in h %}
+      <div id="field-{{ name }}-help">
+        {% snippet 'snippets/auscope_core/field_help.html', label=_('About position dates'),
+            text=_('Leave the end date blank for an ongoing position.') %}
+      </div>
+    {% endif %}
+    <button type="button" class="btn btn-outline-primary btn-sm auscope-core-action-add" data-position-add><i class="fa fa-plus" aria-hidden="true"></i> {{ _('Add position') }}</button>
+  </div>
+  {% if 'auscope_core_field_help_available' not in h %}
+    <p class="form-text" id="field-{{ name }}-help">
+      {{ _('Leave the end date blank for an ongoing position.') }}
+    </p>
+  {% endif %}
   <input type="hidden" name="{{ name }}-0-id" value="">
   <div data-position-rows>
     {% for position in h.raid_contributor_position_form_rows(field_dict) %}
@@ -36,9 +49,8 @@
     {% endfor %}
   </div>
   <template data-position-template>{{ position_row({}, '__position__') }}</template>
-  <button type="button" class="btn btn-outline-secondary btn-sm" data-position-add>{{ _('Add position') }}</button>
   <div class="raid-contributor-order">
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-contributor-move="up">{{ _('Move contributor up') }}</button>
-    <button type="button" class="btn btn-outline-secondary btn-sm" data-contributor-move="down">{{ _('Move contributor down') }}</button>
+    <button type="button" class="btn btn-outline-secondary btn-sm auscope-core-action-icon" data-contributor-move="up" aria-label="{{ _('Move contributor up') }}" title="{{ _('Move contributor up') }}"><i class="fa fa-arrow-up" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-secondary btn-sm auscope-core-action-icon" data-contributor-move="down" aria-label="{{ _('Move contributor down') }}" title="{{ _('Move contributor down') }}"><i class="fa fa-arrow-down" aria-hidden="true"></i></button>
   </div>
-</fieldset>
+</div>

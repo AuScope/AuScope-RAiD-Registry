@@ -26,7 +26,8 @@ Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first 
 | `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
 | `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
 | `GIT_AUTH_TOKEN` | Build secret with read access to `AuScope/ckanext-auscope-composite`. Set it through your shell or CI secret store. |
-| `RAID_CORE_SOURCE_DIR` | Core checkout to bind-mount with the optional development override. Defaults to `../ckanext-auscope-core`. |
+| `RAID_CORE_SOURCE_DIR` | Core checkout for the optional local source override. Defaults to `../ckanext-auscope-core`. |
+| `RAID_COMPOSITE_SOURCE_DIR` | Composite checkout for the same override. Defaults to `../ckanext-auscope-composite`. |
 
 Set database passwords before the first startup. PostgreSQL creates its accounts when the development volume is empty. The commands specify the RAiD project and environment file so the legacy `.env`, containers and volumes can be used independently. The RAiD project owns its CKAN storage, PostgreSQL data and Solr index. Backend services are reachable over the Compose network.
 
@@ -77,3 +78,17 @@ See the [RAiD extension guide](docs/raid-extension.md) for testing and pinned im
 ## License
 
 The inherited CKAN Docker setup is copyright 2006–2023 Open Knowledge Foundation and contributors. It is licensed under the [GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html).
+
+
+if (-not (Test-Path .env.raid)) {
+    Copy-Item .env.raid.example .env.raid
+}
+
+$raidCore = @(
+    '-p', 'auscope-raid-bootstrap',
+    '--env-file', '.env.raid',
+    '-f', 'docker-compose.raid.yml',
+    '-f', 'docker-compose.raid.core-dev.yml'
+)
+
+docker compose @raidCore up -d --build --wait --wait-timeout 240

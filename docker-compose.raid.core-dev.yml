@@ -6,23 +6,40 @@ services:
       - /bin/sh
       - -ec
       - |
-        core=/srv/app/src_extensions/ckanext-auscope-core
-        python -m pip install --no-cache-dir --no-build-isolation -r "$$core/requirements.txt" -e "$$core"
+        extensions=/srv/app/src_extensions
+        core="$$extensions/ckanext-auscope-core"
+        python -m pip install --no-cache-dir --no-build-isolation \
+          -r "$$core/requirements.txt" -e "$$core" \
+          -e "$$extensions/ckanext-auscope-composite" \
+          -e "$$extensions/ckanext-auscope-raid"
         setpriv --reuid=ckan --regid=ckan-sys --init-groups python -c '
+        from importlib import import_module
         import sys
         from pathlib import Path
-        import ckanext.auscope_core.plugin as plugin
 
-        path = Path(plugin.__file__).resolve()
-        if not path.is_relative_to(Path(sys.argv[1]).resolve()):
-            raise SystemExit(f"Expected Core under {sys.argv[1]}, imported {path}")
-        print(f"RAiD Core source: {path}")
-        ' "$$core"
+        for extension in ("core", "composite", "raid"):
+            plugin = import_module(f"ckanext.auscope_{extension}.plugin")
+            source = Path(sys.argv[1]) / f"ckanext-auscope-{extension}"
+            path = Path(plugin.__file__).resolve()
+            if not path.is_relative_to(source.resolve()):
+                raise SystemExit(f"Expected {extension} under {source}, imported {path}")
+            print(f"RAiD {extension} source: {path}")
+        ' "$$extensions"
         exec setpriv --reuid=ckan --regid=ckan-sys --init-groups "$$@"
       - core-dev
     volumes:
       - type: bind
         source: ${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}
         target: /srv/app/src_extensions/ckanext-auscope-core
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RAID_COMPOSITE_SOURCE_DIR:-../ckanext-auscope-composite}
+        target: /srv/app/src_extensions/ckanext-auscope-composite
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./ckan/src/ckanext-auscope-raid
+        target: /srv/app/src_extensions/ckanext-auscope-raid
         bind:
           create_host_path: false

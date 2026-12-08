@@ -181,6 +181,8 @@ def test_browser_create_edit_and_remove(api, browser, dataset_payload, organizat
     expect(page.locator('[href*="auscope-core-form-page"]')).to_have_count(0)
     expect(page.locator('[href*="auscope-core-form-controls"]')).to_have_count(0)
     expect(page.locator('[src*="auscope-core-form-groups"]')).to_have_count(0)
+    expect(page.locator('[data-auscope-partial-date], [href*="auscope-core-partial-date"], '
+                        '[src*="auscope-core-partial-date"]')).to_have_count(0)
     page.locator("#field-title").fill(name)
     page.locator("#field-organizations").select_option(organization["id"])
     labels = page.locator('[data-module-field-name="test_labels"]')

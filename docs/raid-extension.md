@@ -10,14 +10,14 @@ docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.
 docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --no-build --no-deps --wait ckan
 ```
 
-## Develop Core against RAiD
+## Develop Core, Composite and RAiD together
 
-From the RAiD repository root, use your existing `.env.raid` and the sibling
-`../ckanext-auscope-core` checkout. Set `RAID_CORE_SOURCE_DIR` in `.env.raid`
-or your shell if the checkout is elsewhere. The development override mounts
-the checkout read-write because setuptools writes generated package metadata
-there. The startup command installs Core in editable mode, checks the plugin's
-import path, then runs CKAN as `ckan`.
+From the RAiD repository root, use the existing `.env.raid` and the sibling
+Core and Composite checkouts. Set `RAID_CORE_SOURCE_DIR` or
+`RAID_COMPOSITE_SOURCE_DIR` in `.env.raid` or your shell if either checkout is
+elsewhere. The development override installs Core, Composite and the RAiD
+extension in editable mode and verifies all three import paths. Setuptools
+writes generated package metadata to the mounted checkouts during startup.
 
 In PowerShell, start a fresh stack with the override:
 
@@ -37,18 +37,17 @@ docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ck
 Verify the import and visit `http://localhost:5012/raid` (or your `RAID_CKAN_PORT`):
 
 ```powershell
-docker compose @raidCore exec -T --user ckan ckan python -c "import ckanext.auscope_core.plugin as plugin; print(plugin.__file__)"
+docker compose @raidCore logs ckan | Select-String 'RAiD (core|composite|raid) source:'
 ```
 
-Expect `/srv/app/src_extensions/ckanext-auscope-core/ckanext/auscope_core/plugin.py`.
-The startup logs also report the path as `RAiD Core source`.
+All three paths should start with `/srv/app/src_extensions/`.
 
 | What changed | What to run |
 | --- | --- |
-| Core Python, templates, or assets | `docker compose @raidCore restart ckan` for a deterministic reload, then refresh the browser. The bind mount already has the edits. |
-| Core entry points, package metadata, or added runtime dependencies | `docker compose @raidCore restart ckan`. Startup re-runs the editable install and reads `requirements.txt` and package metadata. |
-| Removed or rolled-back dependencies, or a different Core mount path | `docker compose @raidCore up -d --no-build --no-deps --force-recreate --wait --wait-timeout 240 ckan` to start CKAN with a fresh container layer. |
-| RAiD extension source, Dockerfile, CKAN base, build tooling, or image dependency pins | `docker compose @raidCore build ckan`, then `docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ckan`. |
+| Extension Python, schemas, templates or assets | `docker compose @raidCore restart ckan`, then refresh the browser. The bind mounts already contain the edits. |
+| Extension entry points, package metadata or added dependencies | `docker compose @raidCore restart ckan`. Startup re-runs the editable installs. |
+| Removed or rolled-back dependencies, or a different mount path | `docker compose @raidCore up -d --no-build --no-deps --force-recreate --wait --wait-timeout 240 ckan` to start CKAN with a fresh container layer. |
+| Dockerfile, CKAN base, build tooling or image dependency pins | `docker compose @raidCore build ckan`, then `docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ckan`. |
 
 Check readiness after a restart with `docker compose @raidCore ps ckan` and
 inspect startup with `docker compose @raidCore logs --tail 60 ckan`. Return to

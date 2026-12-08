@@ -5,7 +5,7 @@ this.ckan.module('raid-contributor-editor', function ($) {
   return {
     options: {
       leaderLabel: 'Leader', contactLabel: 'Contact', emailEndpoint: '', packageId: '',
-      defaultOrcidHost: 'orcid.org'
+      defaultOrcidHost: 'orcid.org', replaceMessage: ''
     },
 
     initialize: function () {
@@ -13,6 +13,9 @@ this.ckan.module('raid-contributor-editor', function ($) {
       this.el.on('auscope-composite:rows-reindexed.raidContributors', (_event, detail) => {
         this.rowsModule = detail.instance;
         this._refresh();
+      });
+      this.el.on('auscope-composite:row-added.raidContributors', (_event, detail) => {
+        detail.row.find('[data-contributor-search] .select2-selection:visible').trigger('focus');
       });
       this.el.on('auscope-composite:row-removed.raidContributors', (_event, detail) => {
         const roles = detail.row.find('[data-contributor-roles]');
@@ -22,6 +25,15 @@ this.ckan.module('raid-contributor-editor', function ($) {
         const row = $(event.target).closest('[data-composite-row]');
         row.data('researcherName', name);
         this._summarize(row);
+      });
+      this.el.on('auscope:contributor-before-change.raidContributors', (event, pid) => {
+        const row = $(event.target).closest('[data-composite-row]');
+        const previous = row.find('[data-raid-details-pid]').val();
+        const hasDetails = this._personFields(row).get().some((field) => field.value.trim());
+        if (previous && this._pidKey(previous) !== this._pidKey(pid) &&
+            hasDetails && !window.confirm(this.options.replaceMessage)) {
+          event.preventDefault();
+        }
       });
       this.el.on('auscope:contributor-selected.raidContributors', (event, profile) => {
         const row = $(event.target).closest('[data-composite-row]');
@@ -74,16 +86,26 @@ this.ckan.module('raid-contributor-editor', function ($) {
       origin.text(source ? origin.attr('data-' + source) : '');
     },
 
+    _personFields: function (row) {
+      return row.find('[data-raid-contributor-name], [data-raid-contributor-email], [name$="-contributor_honoury_title"]');
+    },
+
     _bindDetails: function (row) {
       const marker = row.find('[data-raid-details-pid]');
       const pid = row.find('[data-contributor-input]').val() || '';
       if (marker.val() && this._pidKey(marker.val()) !== this._pidKey(pid)) {
-        row.find('[data-raid-contributor-name], [data-raid-contributor-email], [name$="-contributor_honoury_title"]').val('');
+        this._personFields(row).val('');
         this._setNameSource(row, '');
         row.find('[data-raid-email-status]').text('');
       }
       marker.val(pid);
+      this._updateEmailAction(row, pid);
       this._summarize(row);
+    },
+
+    _updateEmailAction: function (row, pid) {
+      const isOrcid = /^(?:https?:\/\/)?(?:(?:sandbox\.)?orcid\.org\/)?(?:\d{4}-?){3}\d{3}[\dx]\/?$/i.test(pid.trim());
+      row.find('[data-raid-import-email]').prop('hidden', !isOrcid);
     },
 
     _importEmail: function (event) {
@@ -114,9 +136,13 @@ this.ckan.module('raid-contributor-editor', function ($) {
       const rows = this.composite.find('[data-composite-rows] > [data-composite-row]');
       rows.each((index, element) => {
         const row = $(element);
+        const order = row.find('.raid-contributor-order');
+        const remove = row.find('[data-composite-remove]');
+        if (order.next()[0] !== remove[0]) order.insertBefore(remove);
         row.find('[data-contributor-move="up"]').prop('disabled', index === 0);
         row.find('[data-contributor-move="down"]').prop('disabled', index === rows.length - 1);
         this._mountRoles(row.find('[data-contributor-roles]'));
+        this._updateEmailAction(row, row.find('[data-contributor-input]').val() || '');
         this._summarize(row);
       });
     },
@@ -127,7 +153,12 @@ this.ckan.module('raid-contributor-editor', function ($) {
         // Select2's generated IDs stay unique when Composite reindexes the form.
         const inputId = roles.attr('id');
         roles.attr('id', 'raid-role-picker-' + (++roleControlCount));
-        roles.select2({width: '100%', placeholder: roles.attr('data-placeholder')});
+        const compactForm = roles.closest('.auscope-core-form-compact');
+        roles.select2({
+          width: '100%',
+          placeholder: roles.attr('data-placeholder'),
+          dropdownParent: compactForm.length ? compactForm : undefined
+        });
         roles.attr('id', inputId);
       }
       roles.next('.select2-container').find('.select2-selection, .select2-search__field')
@@ -161,9 +192,13 @@ this.ckan.module('raid-contributor-editor', function ($) {
       const contact = row.find('input[name$="-contact"]:checked').length && this.options.contactLabel;
       const name = row.find('[data-raid-contributor-name]').val() || row.data('researcherName');
       const honorific = row.find('[name$="-contributor_honoury_title"]').val();
-      title.text([[honorific, name].filter(Boolean).join(' '), pid,
-        positions[0] && positions[0].label, leader, contact]
-        .filter(Boolean).join(' · '));
+      const heading = [honorific, name].filter(Boolean).join(' ');
+      const detail = [positions[0] && positions[0].label, leader, contact]
+        .filter(Boolean).join(' · ');
+      title.text(heading || pid);
+      if (detail) {
+        title.append(' ', $('<span class="raid-contributor-summary">').text(detail));
+      }
     },
 
     _namePositions: function (editor) {
@@ -183,7 +218,7 @@ this.ckan.module('raid-contributor-editor', function ($) {
 
     _addPosition: function (event) {
       const editor = $(event.currentTarget).closest('[data-position-editor]');
-      const position = editor.find('template')[0].content.firstElementChild.cloneNode(true);
+      const position = editor.find('template[data-position-template]')[0].content.firstElementChild.cloneNode(true);
       editor.find('[data-position-rows]').append(position);
       this._namePositions(editor);
       position.querySelector('select').focus();

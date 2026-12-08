@@ -2,7 +2,8 @@
 {% asset 'auscope_raid/access' %}
 
 <div data-module="raid-access" data-module-embargo-value="{{ field.choices[1].value }}">
-  {% snippet 'scheming/form_snippets/select.html', field=field, data=data, errors=errors %}
+  {% snippet 'scheming/form_snippets/select.html', field=dict(field,
+      help_text=_('Embargoed records require Private visibility.')), data=data, errors=errors %}
   <div data-raid-embargo>
     {{ form.input('raid_embargo_expiry', id='field-raid_embargo_expiry', type='date',
         label=_('Embargo expiry'), value=data.get('raid_embargo_expiry', ''),
