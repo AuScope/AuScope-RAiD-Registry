@@ -1,0 +1,30 @@
+{% macro description_row(place, index) %}
+  <div data-place-row class="mb-2">
+    <div class="raid-spatial-coverage__description-heading">
+      <label for="field-{{ name }}-{{ index }}-text" class="form-label">{{ _('Place description') }}</label>
+      <button type="button" class="btn btn-outline-danger btn-sm auscope-core-action-icon" data-place-remove
+              aria-label="{{ _('Remove description') }}" title="{{ _('Remove description') }}"><i class="fa fa-trash" aria-hidden="true"></i></button>
+    </div>
+    <textarea id="field-{{ name }}-{{ index }}-text" name="{{ name }}-{{ index }}-text"
+              class="form-control" rows="2" data-place-text>{{ place.get('text', '') }}</textarea>
+    {% if place.get('language') %}
+      <input type="hidden" name="{{ name }}-{{ index }}-language" value="{{ place.language }}">
+    {% endif %}
+  </div>
+{% endmacro %}
+<div data-place-editor>
+  <input type="hidden" name="{{ name }}-0-text" value="" data-place-marker>
+  <div data-place-rows>
+    {% for place in h.raid_spatial_place_form_rows(field_dict) %}
+      {{ description_row(place, loop.index) }}
+    {% endfor %}
+  </div>
+  <template data-place-template>{{ description_row({}, '__place__') }}</template>
+  <button type="button" class="btn btn-outline-secondary btn-sm" data-place-add><i class="fa fa-plus" aria-hidden="true"></i> {{ _('Add place description') }}</button>
+</div>
+<div data-location-order class="d-flex gap-1">
+  <button type="button" class="btn btn-outline-secondary btn-sm auscope-core-action-icon" data-location-move="up"
+          aria-label="{{ _('Move location up') }}" title="{{ _('Move location up') }}" disabled><i class="fa fa-arrow-up" aria-hidden="true"></i></button>
+  <button type="button" class="btn btn-outline-secondary btn-sm auscope-core-action-icon" data-location-move="down"
+          aria-label="{{ _('Move location down') }}" title="{{ _('Move location down') }}" disabled><i class="fa fa-arrow-down" aria-hidden="true"></i></button>
+</div>

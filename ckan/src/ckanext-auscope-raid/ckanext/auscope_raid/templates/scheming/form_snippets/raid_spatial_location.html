@@ -1,0 +1,9 @@
+{% set prefix = parent ~ '-' ~ subfield_index ~ '-' %}
+<div data-composite-title-field="label">
+  {% snippet 'snippets/auscope_core/geographic_location_picker.html',
+      name=name, label=_('Search for a location'), required=true,
+      show_attribution=false, show_remove=false, saved_label_has_context=true,
+      selection={'id': value, 'label': field_dict.get('label'), 'schema_uri': field_dict.get('schema_uri')},
+      output_fields={'label': prefix ~ 'label', 'schema_uri': prefix ~ 'schema_uri'},
+      errors=h.auscope_composite_error_list(errors, name) %}
+</div>

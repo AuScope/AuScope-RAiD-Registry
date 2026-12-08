@@ -18,3 +18,29 @@ contributor-editor:
   extra:
     preload:
       - base/main
+
+spatial-coverage:
+  contents:
+    - raid-spatial-coverage.js
+  output: auscope_raid/%(version)s-raid-spatial-coverage.js
+  extra:
+    preload:
+      - base/main
+
+spatial-coverage-style:
+  contents:
+    - raid-spatial-coverage.css
+  output: auscope_raid/%(version)s-raid-spatial-coverage.css
+
+title-description-css:
+  contents:
+    - raid-title-description.css
+  output: auscope_raid/%(version)s-raid-title-description.css
+
+title-description-js:
+  contents:
+    - raid-title-description.js
+  output: auscope_raid/%(version)s-raid-title-description.js
+  extra:
+    preload:
+      - base/main

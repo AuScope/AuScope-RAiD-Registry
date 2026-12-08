@@ -56,6 +56,46 @@ the pinned wheel with
 These commands use the existing RAiD project and its named volumes. PIDINST
 uses its own Compose files and `.env`.
 
+### Enable geographic search locally
+
+Start with the Core development override above. For live search, set
+the approved Nominatim service root in the ignored `.env.raid` file, along with an
+identifying User-Agent. Include a path prefix if the service has one. The
+Core client appends `/search`.
+
+```dotenv
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__BASE_URL=https://nominatim.example.org
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__USER_AGENT="AuScope RAiD development (https://catalogue.example.org/contact)"
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__ALLOW_PUBLIC_NOMINATIM=false
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__MIN_INTERVAL_MS=1000
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_SLOTS=512
+CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_TTL_SECONDS=900
+```
+
+The normal `$raidCore` command reads `.env.raid` and the Core development
+override passes these settings to CKAN. Use a separate environment file without
+these settings for test stacks that should run without live search. Recreate CKAN
+to apply changes. Clear the base URL and recreate CKAN to disable
+lookup. The existing Compose Redis service supplies the shared cache and rate
+limit. Point all CKAN workers and replicas of the application at that same Redis
+database. Sign in, open **Geographic coverage**, select **Add Location** and use
+**Search** or Enter. The picker explains when search is unconfigured and provides
+**Use an OpenStreetMap link** separately.
+
+```powershell
+docker compose @raidCore up -d --no-build --no-deps --wait --wait-timeout 240 ckan
+```
+
+**Public Nominatim requires explicit approval from the application developer.**
+Review the OSMF policy before setting `BASE_URL` to
+`https://nominatim.openstreetmap.org` and `ALLOW_PUBLIC_NOMINATIM` to `"true"`.
+Use HTTPS, an identifying User-Agent and `MIN_INTERVAL_MS` of at least `1000`.
+The public ceiling is one upstream request per second across the whole
+application. Use moderate, user-triggered search with caching and visible
+OpenStreetMap attribution. Keep the endpoint switchable and keep confidential
+search terms out of the service. The public policy prohibits autocomplete and
+systematic queries. [OSMF public Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/)
+
 ## Shared dataset form sections
 
 Open [Create Research Activity](http://localhost:5012/raid/new) after signing
@@ -65,7 +105,8 @@ for the shared helper and delegates to Scheming when the helper or group
 configuration is absent.
 
 RAiD's `raid.yaml` supplies the section IDs, display order, field membership
-and opening states. About the research activity and Contributors start open.
+and opening states. Title and alternative titles, Description and objectives,
+Research activity dates, and Contributors start open.
 Research organisations, Related research outputs and inputs, and Ownership
 and access start closed and open on relevant validation errors. The access
 section includes the existing companion controls rendered by the visibility

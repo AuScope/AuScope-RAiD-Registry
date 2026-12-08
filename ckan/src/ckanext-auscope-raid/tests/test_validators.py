@@ -8,6 +8,46 @@ from jinja2 import Environment
 from ckan.plugins.toolkit import Invalid
 
 from ckanext.auscope_raid import validators as v
+from ckanext.auscope_raid.title_description import serialize_title_description
+
+
+@pytest.mark.parametrize(("validator", "limit"), [(v.title, 100), (v.description, 1000)])
+def test_metadata_limits_count_unicode_characters(validator, limit):
+    assert validator("𐐀" * limit) == "𐐀" * limit
+    with pytest.raises(Invalid, match=f"at most {limit}"):
+        validator("𐐀" * (limit + 1))
+
+
+def test_description_limit_matches_textarea_line_endings():
+    assert v.description("a" * 998 + "\r\nb") == "a" * 998 + "\nb"
+    with pytest.raises(Invalid, match="at most 1000"):
+        v.description("a" * 999 + "\r\nb")
+
+
+def test_title_and_description_wire_objects():
+    data = serialize_title_description({
+        "title": "Ōkataina Caldera Seismic Imaging", "raid_title_start": "2025-11",
+        "raid_title_language": "eng", "notes": "Summary", "raid_description_language": "fra",
+        "raid_titles": '[{"text":"OCSI","type":"https://vocabulary.raid.org/title.type.schema/156",'
+                       '"start":"2025","end":"2026-03","language":"eng"}]',
+        "raid_descriptions": [{"text": "Objectives", "type": "https://vocabulary.raid.org/description.type.schema/7",
+                               "language": "deu"}],
+    })
+    assert data["title"][0] == {
+        "text": "Ōkataina Caldera Seismic Imaging", "startDate": "2025-11",
+        "type": {"id": "https://vocabulary.raid.org/title.type.schema/5",
+                 "schemaUri": "https://vocabulary.raid.org/title.type.schema/376"},
+        "language": {"id": "eng", "schemaUri": "https://www.iso.org/standard/74575.html"},
+    }
+    assert data["title"][1]["endDate"] == "2026-03"
+    assert data["title"][1]["startDate"] == "2025"
+    assert data["description"][0]["type"]["id"] == "https://vocabulary.raid.org/description.type.schema/318"
+    assert data["description"][1]["type"] == {
+        "id": "https://vocabulary.raid.org/description.type.schema/7",
+        "schemaUri": "https://vocabulary.raid.org/description.type.schema/320",
+    }
+    assert data["description"][0]["language"]["id"] == "fra"
+    assert data["description"][1]["language"]["id"] == "deu"
 
 
 @pytest.mark.parametrize(("value", "expected"), [

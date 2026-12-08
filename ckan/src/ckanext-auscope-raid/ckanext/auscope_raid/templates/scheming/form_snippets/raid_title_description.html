@@ -1,0 +1,146 @@
+{% asset 'auscope_composite/auscope-composite-css' %}
+{% asset 'auscope_raid/title-description-css' %}
+{% asset 'auscope_raid/title-description-js' %}
+{% set titles = field.field_name == 'raid_titles' %}
+{% set rows = h.raid_title_description_form_rows(field, data) %}
+{% set type_field = field.subfields | selectattr('field_name', 'equalto', 'type') | first %}
+{% set primary = h.raid_title_type('primary') %}
+{% set dedicated_type = h.raid_title_type('acronym' if titles else 'objectives') %}
+{% set messages = h.auscope_composite_error_list(errors, field.field_name) %}
+{% set limit = 100 if titles else 1000 %}
+
+{% macro hidden_metadata(prefix, row) %}
+  {% for key in ['language', 'auscope-composite-row-reference'] if row.get(key) %}
+    <input type="hidden" name="{{ prefix }}-{{ key }}" value="{{ row[key] }}">
+  {% endfor %}
+{% endmacro %}
+
+{% macro text_input(prefix, value, label, required=false) %}
+  {% set id = 'field-' ~ prefix ~ '-text' %}
+  {% set attrs %}
+    id="{{ id }}" name="{{ prefix }}-text" class="form-control"
+    aria-describedby="{{ id }}-count {{ id }}-client-error" data-raid-row-text
+    {{ 'required' if required }}
+  {% endset %}
+  <div class="raid-counted-field">
+    <label for="{{ id }}">{{ label }}{% if required %} <span class="control-required">*</span>{% endif %}</label>
+    {% if titles %}
+      <input type="text" {{ attrs }} value="{{ value }}">
+    {% else %}
+      <textarea rows="3" {{ attrs }}>{{ value }}</textarea>
+    {% endif %}
+    <p class="raid-character-count" id="{{ id }}-count" data-count-for="{{ id }}" data-limit="{{ limit }}">
+      {{ value | trim | length }} / {{ limit }}
+    </p>
+    <p class="raid-text-error" id="{{ id }}-client-error" hidden></p>
+  </div>
+{% endmacro %}
+
+{% macro dates(prefix, row, required=false) %}
+  <div class="raid-date-pair">
+    {% for key in ['start', 'end'] %}
+      {% set name = prefix ~ '-' ~ key %}
+      {% set id = 'field-' ~ name %}
+      {% set label = _('Title start date') if key == 'start' else _('Title end date') %}
+      <div>
+        <label for="{{ id }}">{{ label }}{% if required %} <span class="control-required">*</span>{% endif %}</label>
+        {% snippet 'snippets/auscope_core/partial_date.html', id=id, name=name, label=label,
+            value=row.get(key, ''), attrs={'required': 'required'} if required else {}, required=required %}
+      </div>
+    {% endfor %}
+  </div>
+{% endmacro %}
+
+{% macro card(index, row, historical=false, expanded=false) %}
+  {% set prefix = field.field_name ~ '-' ~ index %}
+  {% set type = row.get('type', primary if historical else (h.raid_title_type('alternative') if titles else '')) %}
+  {% set choice = type_field.choices | selectattr('value', 'equalto', type) | first %}
+  {% set title = _('Historical primary title') if historical else
+      (_('Additional title') if titles else _('Additional description')) %}
+  <div class="auscope-composite__row raid-metadata-card" data-raid-card>
+    <details{% if expanded %} open{% endif %}>
+      <summary class="auscope-composite__toggle">
+        <span data-raid-card-label data-empty-label="{{ title }}">{{ row.get('text') or title if titles else
+            (h.scheming_language_text(choice.label) if choice else title) }}</span>
+      </summary>
+      <div class="raid-metadata-card__body">
+        {{ hidden_metadata(prefix, row) }}
+        {% if titles %}{{ text_input(prefix, row.get('text', ''), _('Title text'), true) }}{% endif %}
+        {% if historical %}
+          <input type="hidden" name="{{ prefix }}-type" value="{{ primary }}">
+          {{ dates(prefix, row, true) }}
+        {% else %}
+          <div class="raid-metadata-type">
+            <label for="field-{{ prefix }}-type">{{ _('Title type') if titles else _('Description type') }}
+              <span class="control-required">*</span></label>
+            <select name="{{ prefix }}-type" id="field-{{ prefix }}-type" class="form-control"
+                    data-raid-card-type required>
+              <option value="">{{ _('Select a type') }}</option>
+              {% for item in type_field.choices if item.value != primary %}
+                <option value="{{ item.value }}"{% if item.value == type %} selected{% endif %}>
+                  {{ h.scheming_language_text(item.label) }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          {% if titles %}
+            <details class="raid-advanced"{% if messages %} open{% endif %}>
+              <summary>{{ _('Title dates (advanced)') }}</summary>
+              {{ dates(prefix, row) }}
+            </details>
+          {% else %}
+            {{ text_input(prefix, row.get('text', ''), _('Description'), true) }}
+          {% endif %}
+        {% endif %}
+      </div>
+    </details>
+    <button type="button" class="btn btn-danger btn-sm auscope-core-action-remove raid-metadata-card__remove"
+            data-raid-remove aria-label="{{ _('Remove') }} {{ title | lower }}">
+      <i class="fa fa-minus" aria-hidden="true"></i> {{ _('Remove') }}
+    </button>
+  </div>
+{% endmacro %}
+
+{% macro cards(items, label, historical=false) %}
+  <div class="raid-metadata-list">
+    <div data-raid-cards>
+      {% for index, row in items %}{{ card(index, row, historical, messages | length > 0) }}{% endfor %}
+    </div>
+    <template>{{ card('__index__', {}, historical, true) }}</template>
+    <button type="button" class="btn btn-sm auscope-core-action-add" data-raid-add>
+      <i class="fa fa-plus" aria-hidden="true"></i> {{ label }}
+    </button>
+  </div>
+{% endmacro %}
+
+<div data-next-index="{{ rows.next_index }}" data-module-field-name="{{ field.field_name }}"
+     id="field-{{ field.field_name }}">
+  <input type="hidden" name="{{ field.field_name }}-0-text" value="">
+  {% set index, row = rows.dedicated %}
+  {% set prefix = field.field_name ~ '-' ~ index %}
+  <input type="hidden" name="{{ prefix }}-dedicated" value="yes">
+  <input type="hidden" name="{{ prefix }}-type" value="{{ dedicated_type }}">
+  {{ hidden_metadata(prefix, row) }}
+  {% if titles %}
+    {{ text_input(prefix, row.get('text', ''), _('Acronym (optional)')) }}
+  {% else %}
+    {{ text_input(prefix, row.get('text', ''), _('Research objectives (optional)')) }}
+  {% endif %}
+  {% if messages %}
+    <div class="auscope-composite__errors" role="alert">
+      {% for message in messages %}<p>{{ message }}</p>{% endfor %}
+    </div>
+  {% endif %}
+  {{ cards(rows.additional, _('Add another title') if titles else _('Add another description')) }}
+  {% if titles %}
+    <details class="raid-advanced raid-title-history"{% if messages or errors.get('raid_title_start') %} open{% endif %}>
+      <summary>{{ _('Title dates and history') }}</summary>
+      {% snippet 'scheming/form_snippets/raid_partial_date.html', field=current_start, data=data, errors=errors %}
+      <details class="raid-advanced" data-raid-acronym-dates{% if not row.get('text') %} hidden{% endif %}{% if messages %} open{% endif %}>
+        <summary>{{ _('Acronym dates') }}</summary>
+        {{ dates(prefix, row) }}
+      </details>
+      {{ cards(rows.history, _('Add historical title'), true) }}
+    </details>
+  {% endif %}
+</div>

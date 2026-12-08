@@ -1,0 +1,17 @@
+{% if 'auscope_core_geographic_search_enabled' in h %}
+  {% asset 'auscope_raid/spatial-coverage' %}
+  {% asset 'auscope_raid/spatial-coverage-style' %}
+  <div class="raid-spatial-coverage" data-module="raid-spatial-coverage">
+    {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
+        field=field, data=data, errors=errors, hide_heading=true %}
+    <div class="raid-spatial-coverage__attribution">
+      {% snippet 'snippets/auscope_core/openstreetmap_attribution.html' %}
+    </div>
+  </div>
+{% else %}
+  <p>{{ _('Editing geographic coverage requires the updated AuScope Core extension.') }}</p>
+  {# Submit stored coverage so an older Core wheel cannot silently clear it. #}
+  {% if data.get(field.field_name) %}
+    <input type="hidden" name="{{ field.field_name }}" value="{{ data[field.field_name] }}">
+  {% endif %}
+{% endif %}

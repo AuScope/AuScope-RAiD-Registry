@@ -5,7 +5,7 @@ import ckan.plugins.toolkit as toolkit
 from flask import Blueprint, g, jsonify, request
 from ckan.model import Package
 
-from ckanext.auscope_raid import contributor_details, validators
+from ckanext.auscope_raid import contributor_details, spatial_coverage, title_description, validators
 
 contributor_blueprint = Blueprint("auscope_raid_contributors", __name__)
 
@@ -27,6 +27,15 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
 
     def get_helpers(self):
         return {
+            "raid_title_description_form_rows": title_description.form_rows,
+            "raid_spatial_place_form_rows": spatial_coverage.place_form_rows,
+            "raid_spatial_location_url": spatial_coverage.location_url,
+            "raid_title_type": {
+                "primary": title_description.PRIMARY_TITLE,
+                "acronym": title_description.ACRONYM,
+                "alternative": title_description.ALTERNATIVE_TITLE,
+                "objectives": title_description.OBJECTIVES,
+            }.get,
             "raid_requires_resources": raid_requires_resources,
             "raid_ror_url": raid_ror_url,
             "raid_contributor_positions": validators.contributor_positions,
@@ -70,6 +79,8 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_validate_record": validators.validate_record,
             "raid_title": validators.title,
             "raid_description": validators.description,
+            "raid_access_statement": validators.access_statement,
+            "raid_title_description_rows": validators.title_description_rows,
             "raid_language": validators.language,
             "raid_date": validators.activity_date,
             "raid_embargo_date": validators.embargo_date,
@@ -83,6 +94,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_organisation_id": validators.organisation_id,
             "raid_organisation_name": validators.organisation_name,
             "raid_related_object_id": validators.related_object_id,
+            "raid_spatial_coverages": spatial_coverage.validate,
         }
 
 

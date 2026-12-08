@@ -19,6 +19,7 @@ from ckanext.scheming.validation import scheming_validator
 from iso639 import Language, LanguageNotFoundError
 
 from ckanext.auscope_raid import contributor_details
+from ckanext.auscope_raid import title_description
 
 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
@@ -26,7 +27,7 @@ EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
 ORGANISATIONS = "raid_organisations"
 RELATED_OBJECTS = "raid_related_objects"
 LEAD_ORGANISATION = "https://vocabulary.raid.org/organisation.role.schema/182"
-PRIMARY_TITLE = "https://vocabulary.raid.org/title.type.schema/5"
+PRIMARY_TITLE = title_description.PRIMARY_TITLE
 CONTRIBUTORS = "raid_contributors"
 POSITION_SCHEMA = "https://vocabulary.raid.org/contributor.position.schema/305"
 LEGACY_POSITION_FIELDS = ("position", "position_start", "position_end")
@@ -73,6 +74,12 @@ def title(value):
 
 
 def description(value):
+    if isinstance(value, str):
+        value = value.replace("\r\n", "\n").replace("\r", "\n")
+    return _text(value, 1000)
+
+
+def access_statement(value):
     return _text(value, 1000)
 
 
@@ -254,11 +261,64 @@ def prepare(key, data, errors, context):
     if data[access_key] == OPEN:
         for field in (*EMBARGO_FIELDS, ACCESS_LANGUAGE):
             data[(field,)] = ""
+    title_description.prepare_optional_rows(data.get(("__extras",), {}))
+    package = context.get("package")
+    previous = package.extras if package else {}
+    for text_field, language_field in (("title", "raid_title_language"),
+                                       ("notes", "raid_description_language")):
+        supplied = _value(data, language_field)
+        if _has_text(data, text_field) and isinstance(supplied, str) and not supplied.strip():
+            data[(language_field,)] = previous.get(language_field) or _default_metadata_language()
+    start = _value(data, "raid_title_start")
+    if _has_text(data, "title") and isinstance(start, str) and not start.strip():
+        data[("raid_title_start",)] = previous.get("raid_title_start") or _default_title_start(context)
+    if package and package.notes and _value(data, "notes") == "" and (
+        _value(data, "raid_description_language") == previous.get("raid_description_language")
+    ):
+        # CKAN patch merges the old language code even when its text is cleared.
+        data[("raid_description_language",)] = ""
 
 
 def _value(data, name):
     value = data.get((name,), tk.missing)
     return "" if value is tk.missing or value is None else value
+
+
+def _has_text(data, name):
+    value = _value(data, name)
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _default_metadata_language():
+    return language(tk.config.get("ckanext.auscope_raid.default_language", "eng"))
+
+
+def _default_title_start(context):
+    created = getattr(context.get("package"), "metadata_created", None)
+    return (created.date() if created else date.today()).isoformat()
+
+
+@scheming_validator
+def title_description_rows(field, schema):
+    validate_rows = composite_repeating_validator(field, schema)
+
+    def validate(key, data, errors, context):
+        validate_rows(key, data, errors, context)
+        if errors.get(key) or not _value(data, key[-1]):
+            return
+        rows, issues = parse_json_or_list(data[key])
+        if issues or not rows:
+            return
+        default_language = _default_metadata_language()
+        default_start = _default_title_start(context)
+        for row in rows:
+            if default_language and not row.get("language"):
+                row["language"] = default_language
+            if key[-1] == "raid_titles" and row["type"] != PRIMARY_TITLE and not row.get("start"):
+                row["start"] = default_start
+        data[key] = json.dumps(rows, ensure_ascii=False)
+
+    return validate
 
 
 def _issue(errors, field, message):
@@ -641,6 +701,7 @@ def validate_record(_field, schema):
 
     def validate(key, data, errors, context):
         draft = _is_draft(data, context)
+        today = date.today()
         if not draft and not _value(data, "raid_start_date") and not errors.get(("raid_start_date",)):
             _issue(errors, "raid_start_date", tk._("Enter the research activity start date."))
         if not errors.get(("raid_start_date",)) and not errors.get(("raid_end_date",)):
@@ -654,12 +715,12 @@ def validate_record(_field, schema):
                 continue  # Composite owns structural errors.
             _check_group_choices(errors, name, rows, subfields)
             if name == "raid_titles" and not errors.get((name,)):
-                _check_titles(data, errors, rows, draft, date.today())
+                _check_titles(data, errors, rows, draft, today)
             if name == ORGANISATIONS and not errors.get((name,)):
                 _check_organisations(errors, rows, draft, date.today())
             if name == RELATED_OBJECTS and not errors.get((name,)):
                 _check_related_objects(errors, rows)
-        if not draft and _value(data, "raid_descriptions") and not _value(data, "notes"):
+        if _value(data, "raid_descriptions") and not _value(data, "notes") and not errors.get(("notes",)):
             _issue(errors, "notes", tk._("Enter a primary description when adding other descriptions."))
         for language_field, text_field in (
             ("raid_title_language", "title"),

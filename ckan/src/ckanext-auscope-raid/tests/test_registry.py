@@ -17,7 +17,9 @@ COLLABORATOR = "https://vocabulary.raid.org/contributor.position.schema/308"
 POSITION_SCHEMA = "https://vocabulary.raid.org/contributor.position.schema/305"
 SHORT = "https://vocabulary.raid.org/title.type.schema/157"
 PRIMARY = "https://vocabulary.raid.org/title.type.schema/5"
+ACRONYM = "https://vocabulary.raid.org/title.type.schema/156"
 METHODS = "https://vocabulary.raid.org/description.type.schema/8"
+OBJECTIVES = "https://vocabulary.raid.org/description.type.schema/7"
 ROLE = "https://credit.niso.org/contributor-roles/investigation/"
 SECOND_ROLE = "https://credit.niso.org/contributor-roles/supervision/"
 ORCID = "https://orcid.org/0000-0002-1825-0097"
@@ -35,6 +37,8 @@ DATASET = "https://vocabulary.raid.org/relatedObject.type.schema/269"
 INPUT = "https://vocabulary.raid.org/relatedObject.category.id/191"
 OUTPUT = "https://vocabulary.raid.org/relatedObject.category.id/190"
 PROCESS = "https://vocabulary.raid.org/relatedObject.category.id/192"
+SPATIAL = "raid_spatial_coverages"
+OSM = "https://www.openstreetmap.org/"
 
 
 def action(client, name, data=None):
@@ -100,6 +104,249 @@ def record(organization):
             },
         ],
     }
+
+
+def test_title_and_description_defaults_and_cardinality(clients, record):
+    admin, _ = clients
+    payload = {
+        "name": record["name"], "owner_org": record["owner_org"], "type": "raid",
+        "raid_start_date": "2024", "title": "Ōkataina Caldera Seismic Imaging",
+        "raid_contributors": record["raid_contributors"],
+    }
+    created = result(admin, "package_create", payload)
+    start = created["metadata_created"][:10]
+    assert created["raid_title_start"] == start
+    assert created["raid_title_language"] == "eng"
+    assert not created.get("raid_descriptions")
+    assert not created.get("raid_description_language")
+    query = {"id": created["id"]}
+    objectives = [{"text": "Characterise seismic structure", "type": OBJECTIVES}]
+    assert "primary description" in str(errors(admin, "package_patch", {
+        **query, "raid_descriptions": objectives,
+    })["notes"])
+    updated = result(admin, "package_patch", {
+        **query, "notes": "Summary", "title": "x" * 100,
+        "raid_titles": [{"text": "OCSI", "type": ACRONYM},
+                        {"text": "Other acronym", "type": ACRONYM, "start": "2025", "language": "mri"}],
+        "raid_descriptions": [*objectives, {"text": "x" * 1000, "type": OBJECTIVES}],
+    })
+    assert updated["raid_title_start"] == start
+    assert updated["raid_description_language"] == "eng"
+    first, second = json.loads(updated["raid_titles"])
+    assert (first["start"], first["language"]) == (start, "eng")
+    assert (second["start"], second["language"]) == ("2025", "mri")
+    assert len(json.loads(updated["raid_descriptions"])) == 2
+    invalid = errors(admin, "package_patch", {
+        **query, "title": "x" * 101, "raid_descriptions": [{"text": "x" * 1001, "type": OBJECTIVES}],
+    })
+    assert "100 characters" in str(invalid["title"])
+    assert "1000 characters" in str(invalid["raid_descriptions"])
+    cleared = result(admin, "package_patch", {**query, "notes": "", "raid_descriptions": []})
+    assert not cleared["notes"]
+    assert not cleared.get("raid_description_language")
+    assert not cleared.get("raid_descriptions")
+    renamed = result(admin, "package_patch", {
+        **query, "title": "Monitoring Maunakea and Kilauea volcanos using DAS",
+    })
+    assert renamed["raid_title_start"] == start
+    assert len(json.loads(renamed["raid_titles"])) == 2
+
+
+def test_spatial_coverage_api_round_trip(clients, record):
+    admin, _ = clients
+    locations = [
+        {"id": "http://openstreetmap.org/relation/80500/", "label": "Australia",
+         "place": [{"text": "Southwest coastal catchments"}, {"text": "Étude locale", "language": " FRA "}]},
+        {"id": "way/173530296"},
+    ]
+    created = result(admin, "package_create", {**record, SPATIAL: locations})
+    key = {"id": created["id"]}
+    shown = result(admin, "package_show", key)
+    saved = json.loads(shown[SPATIAL])
+    assert saved == [
+        {"id": OSM + "relation/80500", "label": "Australia", "schema_uri": OSM,
+         "place": [{"text": "Southwest coastal catchments", "language": "eng"},
+                   {"text": "Étude locale", "language": "fra"}]},
+        {"id": OSM + "way/173530296", "label": "", "schema_uri": OSM},
+    ]
+    changed = result(admin, "package_patch", {**key, "title": "Revised title", "notes": "Revised description"})
+    assert json.loads(changed[SPATIAL]) == saved
+    updated = result(admin, "package_patch", {**key, SPATIAL: json.dumps(list(reversed(saved)))})
+    assert (updated["title"], updated["notes"]) == (changed["title"], changed["notes"])
+    assert json.loads(updated[SPATIAL]) == list(reversed(saved))
+    cleared = result(admin, "package_patch", {**key, SPATIAL: []})
+    assert not cleared.get(SPATIAL)
+
+
+@pytest.mark.parametrize(("locations", "message"), [
+    ([{"id": "relation/80500"}, {"id": OSM + "relation/80500"}], "already listed"),
+    ([{"id": "https://nominatim.openstreetmap.org/123"}], "OpenStreetMap node, way or relation"),
+    ([{"id": "node/123", "schema_uri": "https://www.geonames.org/"}], "schema must match"),
+    ([{"id": "node/123", "place": [{"language": "eng"}]}], "specify its language"),
+    ([{"id": "node/123", "place": [{"text": "Local area", "language": "en-AU"}]}], "ISO 639-3"),
+    ([{"id": "node/123", "place": {"text": "Local area"}}], "array of place descriptions"),
+])
+def test_spatial_coverage_api_validation(clients, record, locations, message):
+    invalid = errors(clients[0], "package_create", {**record, SPATIAL: locations})
+    assert message in str(invalid[SPATIAL])
+
+
+def test_browser_geographic_coverage(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    search_items = [
+        {"id": OSM + "relation/123", "schema_uri": OSM, "label": "Perth",
+         "type": "city", "region": "Scotland", "country": "United Kingdom"},
+        {"id": OSM + "relation/456", "schema_uri": OSM, "label": "Perth",
+         "type": "city", "region": "Western Australia", "country": "Australia"},
+    ]
+    created = result(admin, "package_create", {**record, "title": "Coastal catchment study"})
+    endpoint = "**/api/auscope-core/v1/geography/search?*"
+    lookups = []
+
+    def search(route):
+        lookups.append(route.request.url)
+        if "Unavailable" in route.request.url:
+            route.fulfill(status=503, json={"error": {}})
+        else:
+            route.fulfill(json={"items": search_items})
+
+    screenshots = os.environ.get("RAID_GEOGRAPHY_SCREENSHOTS")
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    page = browser.new_page(base_url=URL, viewport={"width": 1220, "height": 1000})
+    page.route(endpoint, search)
+    page.context.route("https://www.openstreetmap.org/**", lambda route: route.fulfill(body="OpenStreetMap"))
+    page_errors = []
+    page.on("pageerror", lambda error: page_errors.append(str(error)))
+    try:
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        expect(page.locator(".account.authed")).to_be_visible()
+        edit_url = f"/raid/edit/{created['name']}"
+        page.goto(edit_url)
+        page.locator("#raid-form-geographic-coverage > summary").click()
+        coverage = page.locator('[data-module="raid-spatial-coverage"]')
+        rows = coverage.locator("[data-composite-row]")
+        add_location = coverage.locator("[data-composite-add]")
+        expect(rows).to_have_count(0)
+        attribution = coverage.get_by_role("link", name="OpenStreetMap contributors")
+        expect(attribution).to_have_count(1)
+        expect(attribution).to_have_attribute("target", "_blank")
+        expect(attribution).to_have_attribute("rel", "noopener noreferrer")
+        add_location.click()
+        query = rows.first.locator("[data-location-query]")
+        query.fill("Perth")
+        assert not lookups
+        assert not query.evaluate("input => input.checkValidity()")
+        search_button = rows.first.locator("[data-location-search]")
+        picker = rows.first.locator("[data-search-endpoint]")
+        expect(search_button).to_be_visible()
+        expect(rows.first.get_by_label("OpenStreetMap link", exact=True)).to_be_hidden()
+        boxes = picker.evaluate("""picker => ['query', 'search'].map(type => {
+          const control = picker.querySelector(`[data-location-${type}]`);
+          const {y, height} = control.getBoundingClientRect();
+          const {marginTop, transform, position, top, alignSelf} = getComputedStyle(control);
+          return {y, height, marginTop, transform, position, top, alignSelf};
+        })""")
+        assert (boxes[0]["y"], boxes[0]["height"]) == (boxes[1]["y"], boxes[1]["height"]), json.dumps(boxes)
+        if not picker.get_attribute("data-search-endpoint"):
+            search_button.click()
+            expect(rows.first.locator("[data-location-status]")).to_contain_text("not configured")
+            assert not lookups
+            # Keep the browser test independent of an upstream configuration.
+            query.evaluate("input => input.closest('[data-search-endpoint]').dataset.searchEndpoint = "
+                           "'/api/auscope-core/v1/geography/search'")
+        search_button.click()
+        choice = rows.first.get_by_role("button", name="Western Australia", exact=False)
+        expect(choice).to_be_visible()
+        expect(rows.first.get_by_role("button", name="Scotland", exact=False)).to_be_visible()
+        assert len(lookups) == 1
+        if screenshots:
+            coverage.screenshot(path=Path(screenshots) / "location-search.png")
+        choice.press("Enter")
+        object_link = rows.first.locator("[data-location-object]")
+        expect(object_link).to_have_attribute("href", search_items[1]["id"])
+        expect(object_link).to_have_attribute("target", "_blank")
+        expect(object_link).to_have_attribute("rel", "noopener noreferrer")
+        expect(rows.first.locator("[data-location-remove]")).to_have_count(0)
+        expect(rows.first.locator("[data-location-context]")).to_have_text("city · Western Australia · Australia")
+        rows.first.get_by_role("button", name="Add place description").click()
+        description_field = rows.first.get_by_label("Place description", exact=True)
+        description_field.fill("Coastal fieldwork around Perth")
+        assert description_field.bounding_box()["y"] > object_link.bounding_box()["y"]
+        for external_link in (object_link, attribution):
+            with page.expect_popup() as opened:
+                external_link.click()
+            popup = opened.value
+            expect(popup).to_have_url(external_link.get_attribute("href"))
+            popup.close()
+            expect(page).to_have_url(URL + edit_url)
+            expect(description_field).to_have_value("Coastal fieldwork around Perth")
+        add_location.click()
+        expect(attribution).to_have_count(1)
+        rows.last.get_by_text("Use an OpenStreetMap link", exact=True).click()
+        uri = rows.last.get_by_label("OpenStreetMap link", exact=True)
+        uri.fill("arbitrary text")
+        rows.last.get_by_role("button", name="Use link").click()
+        expect(rows.last.locator("[data-location-status]")).to_contain_text("OpenStreetMap node, way or relation")
+        expect(rows.last.locator("[data-location-value]")).to_have_value("")
+        uri.fill("relation/80500")
+        rows.last.get_by_role("button", name="Use link").click()
+        rows.last.get_by_role("button", name="Move location up").press("Enter")
+        expect(rows.first.locator("[data-location-value]")).to_have_value(OSM + "relation/80500")
+        expect(rows.last.get_by_label("Place description", exact=True)).to_have_value("Coastal fieldwork around Perth")
+        rows.first.locator("[data-composite-toggle]").press("Enter")
+        expect(rows.first.locator("[data-location-object]")).to_be_hidden()
+        rows.first.locator("[data-composite-toggle]").press("Enter")
+        rows.last.get_by_role("button", name="Add place description").click()
+        rows.last.get_by_label("Place description", exact=True).last.fill("Archived survey sites")
+        if screenshots:
+            coverage.screenshot(path=Path(screenshots) / "geographic-coverage-edit.png")
+        page.set_viewport_size({"width": 390, "height": 900})
+        expect(rows.last.get_by_label("Place description", exact=True).last).to_be_visible()
+        if screenshots:
+            coverage.screenshot(path=Path(screenshots) / "geographic-coverage-mobile.png")
+        assert coverage.evaluate("section => section.scrollWidth <= section.clientWidth")
+        page.set_viewport_size({"width": 1220, "height": 1000})
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        link = page.get_by_role("link", name="Perth, Western Australia, Australia")
+        expect(link).to_have_attribute("href", search_items[1]["id"])
+        expect(page.get_by_text("Archived survey sites")).to_be_visible()
+        if screenshots:
+            link.locator("xpath=ancestor::ol").first.screenshot(path=Path(screenshots) / "geographic-coverage-record.png")
+        saved = json.loads(result(admin, "package_show", {"id": created["id"]})[SPATIAL])
+        assert [row["id"] for row in saved] == [OSM + "relation/80500", search_items[1]["id"]]
+        assert [place["language"] for place in saved[1]["place"]] == ["eng", "eng"]
+
+        page.goto(edit_url)
+        page.locator("#raid-form-geographic-coverage > summary").click()
+        expect(rows.last.locator("[data-location-name]")).to_have_text("Perth")
+        expect(rows.last.locator("[data-location-context]")).to_have_text("Western Australia, Australia")
+        assert len(lookups) == 1
+        rows.last.get_by_role("button", name="Change", exact=True).click()
+        query = rows.last.locator("[data-location-query]")
+        query.evaluate("input => input.closest('[data-search-endpoint]').dataset.searchEndpoint = "
+                       "'/api/auscope-core/v1/geography/search'")
+        query.fill("Unavailable")
+        query.press("Enter")
+        expect(rows.last.locator("[data-location-status]")).to_contain_text("unavailable")
+        rows.last.get_by_text("Use an OpenStreetMap link", exact=True).click()
+        rows.last.get_by_label("OpenStreetMap link", exact=True).fill("node/123")
+        rows.last.get_by_role("button", name="Use link").click()
+        rows.last.get_by_role("button", name="Remove description").last.click()
+        rows.first.locator("[data-composite-remove]").click()
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        final = json.loads(result(admin, "package_show", {"id": created["id"]})[SPATIAL])
+        assert [row["id"] for row in final] == [OSM + "node/123"]
+        assert final[0]["place"] == [{"text": "Coastal fieldwork around Perth", "language": "eng"}]
+        assert not page_errors
+    finally:
+        browser.close()
 
 
 def test_plugins_schema_and_core_branding(clients):
@@ -364,7 +611,7 @@ def test_title_history_and_language_round_trip(clients, record):
     assert created["raid_description_language"] == "fra"
     assert json.loads(created["raid_descriptions"])[0]["language"] == "deu"
     short_title = json.loads(created["raid_titles"])[0]
-    assert not short_title.get("language")
+    assert short_title["language"] == "eng"
     previous = {
         "text": created["title"], "type": PRIMARY, "start": "2023",
         "end": "2024-01", "language": created["raid_title_language"],
@@ -416,8 +663,8 @@ def test_title_history_draft_activation_and_language_validation(clients, record)
     admin, _ = clients
     historical = {"text": "Previous title", "type": PRIMARY, "start": "2023", "end": "2023"}
     draft = result(admin, "package_create", {**record, "state": "draft", "raid_titles": [historical]})
-    invalid = errors(admin, "package_patch", {"id": draft["id"], "state": "active"})
-    assert "raid_title_start" in invalid
+    active = result(admin, "package_patch", {"id": draft["id"], "state": "active"})
+    assert active["raid_title_start"] == draft["metadata_created"][:10]
     invalid = errors(admin, "package_patch", {
         "id": draft["id"], "state": "active", "raid_title_start": "9999",
         "raid_title_language": "zzz", "raid_description_language": "fr",
@@ -704,12 +951,14 @@ def test_browser_partial_dates_round_trip(runtime, clients, record):
         start = page.locator("#field-raid_start_date")
         end = page.locator("#field-raid_end_date")
         title = page.locator("#field-raid_title_start")
+        history = page.locator(".raid-title-history > summary")
+        history.click()
         save = page.get_by_role("button", name="Update Research Activity")
         date_format = "YYYY, YYYY-MM or YYYY-MM-DD"
         for field in (start, end, title):
             expect(field).to_have_attribute("placeholder", date_format)
         expect(page.get_by_text(date_format, exact=True)).to_have_count(0)
-        expect(page.get_by_text("Required when recording primary title history.")).to_be_visible()
+        expect(page.get_by_text("Defaults to the date this research activity record was created.")).to_be_visible()
         expect(page.locator("#field-raid_embargo_expiry")).to_have_attribute("type", "date")
         expect(start).to_have_value("2024-02")
         dialog = open_picker(start, "Month", keyboard=True)
@@ -750,6 +999,8 @@ def test_browser_partial_dates_round_trip(runtime, clients, record):
         page.keyboard.press("Enter")
         expect(start).to_have_value("2024-02-29")
 
+        if not title.is_visible():
+            history.click()
         title.fill("0004-02")
         dialog = open_picker(title, "Month")
         dialog.get_by_role("button", name="Full date", exact=True).click()
@@ -761,15 +1012,17 @@ def test_browser_partial_dates_round_trip(runtime, clients, record):
         expect(title).to_have_value("2024")
 
         titles = page.locator('[data-module-field-name="raid_titles"]')
-        titles.get_by_role("button", name="Add Title").click()
-        titles.locator('[name="raid_titles-2-text"]').fill("Reindexed title")
-        titles.locator('[name="raid_titles-2-type"]').select_option(SHORT)
-        second_start = titles.locator('[name="raid_titles-2-start"]')
+        titles.get_by_role("button", name="Add another title").click()
+        new_title = titles.locator('[data-raid-card]').last
+        new_title.get_by_label("Title text").fill("Reindexed title")
+        new_title.get_by_label("Title type").select_option(SHORT)
+        new_title.get_by_text("Title dates (advanced)").click()
+        second_start = new_title.get_by_role("textbox", name="Title start date")
         second_start.fill("2024-03")
         dialog = open_picker(second_start, "Month")
         dialog.locator('[data-calendar-cell="2024-04"]').click()
-        titles.locator("[data-composite-remove]").first.click()
-        title_start = titles.locator('[name="raid_titles-1-start"]')
+        titles.locator("[data-raid-remove]").first.click()
+        title_start = new_title.get_by_role("textbox", name="Title start date")
         expect(title_start).to_have_value("2024-04")
         open_picker(title_start, "Month").get_by_role("button", name="Close", exact=True).click()
 
@@ -807,6 +1060,8 @@ def test_browser_partial_dates_round_trip(runtime, clients, record):
         expect(start).to_have_value("2024-02-29")
         expect(end).to_have_value("")
         expect(title).to_have_value("2024")
+        new_title.locator("details > summary").first.click()
+        new_title.get_by_text("Title dates (advanced)").click()
         expect(title_start).to_have_value("2024-04")
         open_picker(title_start, "Month").get_by_role("button", name="Close", exact=True).click()
         for width in (390, 320):
@@ -852,14 +1107,14 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(stages.locator("a, button")).to_have_count(0)
         expect(page.locator(".auscope-core-form-actions button[name=save]")).to_have_count(1)
         assert_responsive_form_page(page)
-        sections = page.locator(".auscope-core-form-group")
-        expect(sections.locator("summary")).to_have_text([
-            "About the research activity", "Contributors", "Research organisations",
-            "Related research outputs and inputs", "Ownership and access",
+        expect(page.locator(".auscope-core-form-group > summary")).to_have_text([
+            "Title and alternative titles", "Description and objectives", "Research activity dates",
+            "Contributors", "Research organisations",
+            "Related research outputs and inputs", "Geographic coverage", "Ownership and access",
         ])
-        expect(page.locator(".auscope-core-form-group[open]")).to_have_count(2)
+        expect(page.locator(".auscope-core-form-group[open]")).to_have_count(4)
         access_summary = page.locator("#raid-form-access summary")
-        page.locator("#raid-form-related-objects summary").focus()
+        page.locator(".auscope-core-form-group > summary").nth(-2).focus()
         page.keyboard.press("Tab")
         expect(access_summary).to_be_focused()
         assert access_summary.evaluate("(el) => getComputedStyle(el).outlineStyle") == "solid"
@@ -878,10 +1133,9 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         assert missing.status == 404
 
         page.locator("#field-raid_start_date").fill("2024-02")
+        page.locator(".raid-title-history > summary").click()
         page.locator("#field-raid_title_start").fill("2024-02")
-        page.locator("#field-raid_title_language").fill("fra")
         page.locator("#field-notes").fill("Description du projet")
-        page.locator("#field-raid_description_language").fill("fra")
         page.get_by_role("button", name="Add Contributor", exact=True).click()
         expect(page.locator("[data-contributor-search] .select2-selection")).to_be_focused()
         identifier = page.locator('[name="raid_contributors-1-id"]')
@@ -912,16 +1166,16 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             page.locator(f'[name="raid_contributors-1-position-{index}-endDate"]').fill(end)
 
         titles = page.locator('[data-module-field-name="raid_titles"]')
-        for index, label in enumerate(("Browser first title", "Browser second title"), 1):
-            titles.get_by_role("button", name="Add Title", exact=True).press("Enter")
-            text = page.locator(f'[name="raid_titles-{index}-text"]')
-            expect(text).to_be_focused()
-            text.fill(label)
-            page.locator(f'[name="raid_titles-{index}-type"]').select_option(SHORT)
-        page.locator('[name="raid_titles-2-type"]').select_option(PRIMARY)
-        page.locator('[name="raid_titles-2-start"]').fill("2023")
-        page.locator('[name="raid_titles-2-end"]').fill("2024-02")
-        page.locator('[name="raid_titles-2-language"]').fill("deu")
+        titles.get_by_role("button", name="Add another title", exact=True).press("Enter")
+        additional = titles.locator("[data-raid-card]").first
+        expect(additional.get_by_label("Title text")).to_be_focused()
+        additional.get_by_label("Title text").fill("Browser first title")
+        additional.get_by_label("Title type").select_option(SHORT)
+        titles.get_by_role("button", name="Add historical title").press("Enter")
+        historical = titles.locator(".raid-title-history [data-raid-card]").first
+        historical.get_by_label("Title text").fill("Browser second title")
+        historical.get_by_role("textbox", name="Title start date").fill("2023")
+        historical.get_by_role("textbox", name="Title end date").fill("2024-02")
 
         objects = page.locator('[data-module-field-name="raid_related_objects"]')
         related_summary = page.locator("#raid-form-related-objects summary")
@@ -984,7 +1238,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.get_by_role("checkbox", name="Project leader")).to_be_checked()
         expect(page.get_by_role("checkbox", name="Project contact")).to_be_checked()
         page.locator('[name="raid_contributors-1-position-1-endDate"]').fill("2024-01")
-        page.locator('[name="raid_titles-2-end"]').fill("2024-01")
+        historical.get_by_role("textbox", name="Title end date").fill("2024-01")
         objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
@@ -1013,9 +1267,8 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(edit_link).to_be_focused()
         assert edit_link.evaluate("(el) => getComputedStyle(el).outlineStyle") == "solid"
         expect(page.get_by_role("button", name="Update Research Activity")).to_be_visible()
-        titles.locator("[data-composite-remove]").first.click()
-        expect(page.locator('[name="raid_titles-1-text"]')).to_have_value("Browser second title")
-        expect(page.locator('[name="raid_titles-1-language"]')).to_have_value("deu")
+        titles.locator("[data-raid-remove]").first.click()
+        expect(historical.get_by_label("Title text")).to_have_value("Browser second title")
         positions.locator("xpath=ancestor::fieldset[@data-composite-row]").locator(
             "[data-composite-toggle]",
         ).click()
@@ -1032,10 +1285,10 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         }]
         assert contributor["id"] == ORCID and contributor["roles"] == [ROLE]
         assert contributor["leader"] == contributor["contact"] == "yes"
-        assert shown["raid_title_language"] == shown["raid_description_language"] == "fra"
+        assert shown["raid_title_language"] == shown["raid_description_language"] == "eng"
         assert json.loads(shown["raid_titles"]) == [{
             "text": "Browser second title", "type": PRIMARY,
-            "start": "2023", "end": "2024-01", "language": "deu",
+            "start": "2023", "end": "2024-01", "language": "eng",
         }]
         assert [row["categories"] for row in json.loads(shown[RELATED_OBJECTS])] == [
             [INPUT, OUTPUT], [PROCESS],
@@ -1084,6 +1337,155 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         browser.close()
 
 
+def test_browser_title_description_controls(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    created = result(admin, "package_create", {
+        **record,
+        "title": "Southern Alps Monitoring of Weather-Influenced Seismicity and Erosion",
+        "raid_title_language": "mri", "raid_title_start": "2025-11",
+        "notes": "Existing project description.", "raid_description_language": "fra",
+        "raid_descriptions": [
+            {"type": OBJECTIVES, "text": "Measure seismicity after storms.", "language": "mri"},
+            {"type": OBJECTIVES, "text": "Compare erosion rates.", "language": "deu"},
+        ],
+        "raid_titles": [
+            {"type": ACRONYM, "text": "SAMWISE", "start": "2025-11", "language": "fra"},
+            {"type": ACRONYM, "text": "SAM", "start": "2025-11-05", "language": "deu"},
+            {"type": PRIMARY, "text": "Southern Alps seismic and erosion monitoring", "start": "2024", "end": "2025-10"},
+        ],
+    })
+    screenshots = os.environ.get("RAID_TITLE_DESCRIPTION_SCREENSHOTS")
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    try:
+        page = browser.new_page(base_url=URL, viewport={"width": 1200, "height": 950})
+        page.goto("/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        edit_url = f"/raid/edit/{created['name']}"
+        page.goto(edit_url)
+        primary = page.locator("#field-title")
+        notes = page.locator("#field-notes")
+        acronym = page.get_by_label("Acronym (optional)", exact=True)
+        objectives = page.get_by_label("Research objectives (optional)", exact=True)
+        history = page.locator(".raid-title-history")
+        titles = page.locator("#raid-form-titles")
+        descriptions = page.locator("#raid-form-descriptions")
+
+        def check_limit(control, limit):
+            identifier = control.get_attribute("id")
+            counter = page.locator(f"#{identifier}-count")
+            error = page.locator(f"#{identifier}-client-error")
+            original = control.input_value()
+            boundary = "𐐀" * limit if limit == 100 else "𐐀" * (limit - 2) + "\nb"
+            control.fill(f" {boundary} ")
+            expect(counter).to_have_text(f"{limit:,} / {limit:,}")
+            expect(error).to_be_hidden()
+            control.fill(boundary + "𐐀")
+            expect(counter).to_have_text(f"{limit + 1:,} / {limit:,}")
+            expect(error).to_have_text(f"Use at most {limit:,} characters.")
+            expect(control).to_have_attribute("aria-invalid", "true")
+            control.fill(original)
+            expect(error).to_be_hidden()
+
+        expect(acronym).to_have_value("SAMWISE")
+        expect(page.locator('input[name="raid_title_language"], input[name="raid_description_language"]')).to_have_count(0)
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        unchanged = result(admin, "package_show", {"id": created["id"]})
+        for field in ("title", "notes", "raid_title_start", "raid_title_language", "raid_description_language",
+                      "raid_start_date", "raid_end_date"):
+            assert unchanged[field] == created[field]
+        for field in ("raid_titles", "raid_descriptions"):
+            assert json.loads(unchanged[field]) == json.loads(created[field])
+        page.goto(edit_url)
+        for control, limit in ((primary, 100), (acronym, 100), (notes, 1000), (objectives, 1000)):
+            check_limit(control, limit)
+        primary.fill("x" * 101)
+        expect(page.locator("#field-title-count")).to_have_text("101 / 100")
+        expect(page.get_by_text("Use at most 100 characters.", exact=True)).to_be_visible()
+        primary.fill(created["title"])
+        notes.fill("")
+        objectives.fill("Track relationships between weather, seismicity and erosion.")
+        expect(notes).to_have_attribute("required", "")
+        expect(page.get_by_text("Enter a primary description when adding other descriptions.", exact=True)).to_be_visible()
+        notes.fill("x" * 1338)
+        expect(notes).to_have_value("x" * 1338)
+        expect(page.locator("#field-notes-count")).to_have_text("1,338 / 1,000")
+        expect(page.get_by_text("Use at most 1,000 characters.", exact=True)).to_be_visible()
+        notes.fill("")
+        objectives.fill("x" * 1338)
+        expect(objectives).to_have_value("x" * 1338)
+        expect(descriptions.get_by_text("1,338 / 1,000", exact=True)).to_be_visible()
+        if screenshots:
+            descriptions.screenshot(path=Path(screenshots) / "validation.png")
+        objectives.fill("Track relationships between weather, seismicity and erosion.")
+        notes.fill("Monitor the links between weather, seismic activity and landscape change in the Southern Alps.")
+        descriptions.get_by_role("button", name="Add another description").click()
+        methods = descriptions.locator("[data-raid-card]").last
+        methods.get_by_label("Description type").select_option(METHODS)
+        methods_text = methods.get_by_role("textbox", name="Description", exact=False)
+        assert not methods_text.evaluate("(input) => input.reportValidity()")
+        expect(methods.get_by_text("Enter text.", exact=True)).to_be_visible()
+        methods_text.fill("Compare continuous seismic observations with weather and erosion measurements.")
+        check_limit(methods_text, 1000)
+        expect(methods.locator("summary")).to_have_text("Methods")
+        titles.get_by_role("button", name="Add another title").click()
+        alternative = titles.locator("[data-raid-card]").nth(1)
+        expect(alternative.get_by_label("Title type").locator("option:checked")).to_have_text("Alternative")
+        alternative_text = alternative.get_by_label("Title text")
+        alternative_text.fill("Weather, seismicity and erosion in the Southern Alps")
+        check_limit(alternative_text, 100)
+        history.locator(":scope > summary").click()
+        historical = history.locator("[data-raid-card]").first
+        historical.locator("summary").click()
+        historical_text = historical.get_by_label("Title text")
+        historical_text.fill("Southern Alps seismic and erosion study")
+        check_limit(historical_text, 100)
+        dates = page.locator("#raid-form-activity-dates .raid-metadata")
+        grid_columns = "(el) => getComputedStyle(el).gridTemplateColumns.split(' ').length"
+        assert dates.evaluate(grid_columns) == 2
+        if screenshots:
+            page.locator(".auscope-core-form-groups").screenshot(path=Path(screenshots) / "desktop.png")
+        page.set_viewport_size({"width": 390, "height": 850})
+        assert dates.evaluate(grid_columns) == 1
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+        if screenshots:
+            page.locator(".auscope-core-form-groups").screenshot(path=Path(screenshots) / "mobile.png")
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        saved = result(admin, "package_show", {"id": created["id"]})
+        assert saved["raid_title_start"] == "2025-11"
+        assert saved["raid_title_language"] == "mri"
+        assert saved["raid_description_language"] == "fra"
+        rows = json.loads(saved["raid_titles"])
+        assert [(row["text"], row["language"]) for row in rows[:3]] == [
+            ("SAMWISE", "fra"), ("SAM", "deu"), ("Southern Alps seismic and erosion study", "eng"),
+        ]
+        saved_descriptions = json.loads(saved["raid_descriptions"])
+        assert [row["type"] for row in saved_descriptions] == [OBJECTIVES, OBJECTIVES, METHODS]
+        assert saved_descriptions[1] == json.loads(created["raid_descriptions"])[1]
+        page.goto(edit_url)
+        methods.locator("summary").click()
+        methods.get_by_role("textbox", name="Description", exact=False).fill("Edited field methods")
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        saved = result(admin, "package_show", {"id": created["id"]})
+        assert json.loads(saved["raid_descriptions"])[-1]["text"] == "Edited field methods"
+        page.goto(edit_url)
+        methods.get_by_role("button", name="Remove additional description").click()
+        acronym.fill("")
+        page.get_by_role("button", name="Update Research Activity").click()
+        expect(page).to_have_url(f"{URL}/raid/{created['name']}")
+        saved = result(admin, "package_show", {"id": created["id"]})
+        assert [row["type"] for row in json.loads(saved["raid_descriptions"])] == [OBJECTIVES, OBJECTIVES]
+        assert [row["text"] for row in json.loads(saved["raid_titles"]) if row["type"] == ACRONYM] == ["SAM"]
+    finally:
+        browser.close()
+
+
 def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, record):
     from playwright.sync_api import expect
 
@@ -1106,19 +1508,18 @@ def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, re
         expect(page.locator(".account.authed")).to_be_visible()
         page.goto(f"/raid/edit/{created['name']}")
         group = page.locator('[data-module-field-name="raid_titles"]')
-        rows = group.locator("[data-composite-rows] > [data-composite-row]")
+        rows = group.locator("[data-raid-card]")
         assert "origin-3" not in group.inner_html()
-        rows.nth(1).get_by_role("button", name="Remove Title 2").click()
-        expect(rows.nth(1).locator("legend")).to_have_text("Title history and other titles 2")
-        start = rows.nth(1).get_by_role("textbox", name="Title start date")
-        expect(start).to_have_attribute("aria-describedby", "field-raid_titles-2-start-help")
+        rows.nth(1).get_by_role("button", name="Remove additional title").click()
+        rows.nth(1).get_by_text("Title 3", exact=True).click()
         rows.nth(1).get_by_role("textbox", name="Title text").fill("Edited title")
-        group.get_by_role("button", name="Add Title", exact=True).click()
+        group.get_by_role("button", name="Add another title", exact=True).click()
         rows.last.get_by_role("textbox", name="Title text").fill("New title")
         rows.last.get_by_label("Title type").select_option(SHORT)
         page.locator("#field-raid_start_date").fill("invalid")
         page.get_by_role("button", name="Update Research Activity").click()
         expect(page.get_by_text("Enter a valid date as", exact=False).first).to_be_visible()
+        rows.nth(1).get_by_text("Edited title", exact=True).click()
         expect(rows.nth(1).get_by_role("textbox", name="Title text")).to_have_value("Edited title")
         page.locator("#field-raid_start_date").fill(record["raid_start_date"])
         page.get_by_role("button", name="Update Research Activity").click()
@@ -1126,13 +1527,15 @@ def test_browser_edit_preserves_api_only_composite_metadata(runtime, clients, re
         saved = result(admin, "package_show", {"id": created["id"]})
         assert json.loads(saved["raid_contributors"]) == json.loads(created["raid_contributors"])
         assert json.loads(saved["raid_titles"]) == [
-            {**titles[0], "start": "", "end": "", "language": ""},
-            {**titles[2], "text": "Edited title", "start": "", "end": "", "language": ""},
-            {"text": "New title", "type": SHORT, "start": "", "end": "", "language": ""},
+            {**titles[0], "start": created["metadata_created"][:10], "end": "", "language": "eng"},
+            {**titles[2], "text": "Edited title", "start": created["metadata_created"][:10],
+             "end": "", "language": "eng"},
+            {"text": "New title", "type": SHORT, "start": created["metadata_created"][:10],
+             "end": "", "language": "eng"},
         ]
         page.goto(f"/raid/edit/{created['name']}")
         while rows.count():
-            rows.last.locator("[data-composite-remove]").click()
+            rows.last.locator("[data-raid-remove]").click()
         page.get_by_role("button", name="Update Research Activity").click()
         expect(page).to_have_url(f"{URL}/raid/{created['name']}")
         assert not result(admin, "package_show", {"id": created["id"]}).get("raid_titles")

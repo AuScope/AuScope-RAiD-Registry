@@ -1,0 +1,33 @@
+.auscope-core-form-compact .raid-spatial-coverage .auscope-composite__content,
+.raid-spatial-coverage .auscope-composite__content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.raid-spatial-coverage .auscope-core-geographic-location-picker {
+  margin-block-end: 0;
+}
+
+.raid-spatial-coverage [data-place-editor] {
+  border-block-start: 1px solid var(--auscope-color-border);
+  padding-block-start: .5rem;
+}
+
+.raid-spatial-coverage textarea[data-place-text] {
+  min-block-size: 0;
+}
+
+.raid-spatial-coverage__description-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin-block-end: .25rem;
+}
+
+.raid-spatial-coverage__description-heading label {
+  margin: 0;
+}
+
+.raid-spatial-coverage__attribution {
+  margin-block-start: .5rem;
+}

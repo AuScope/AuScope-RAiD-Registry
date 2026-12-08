@@ -51,6 +51,7 @@ CKAN Action API data in CKAN's shape.
 | [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per ORCID or ISNI URI, with dated administrative position history, leader/contact flags and zero or more CRediT roles. |
 | [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
 | [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more relationship categories. |
+| [`spatialCoverage[]`](https://metadata.raid.org/en/latest/extended/spatialCoverages.html) | `raid_spatial_coverages[]` | Optional ordered list of named locations, with a canonical OpenStreetMap URI and optional place descriptions. |
 | [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement`, `raid_access_statement_language` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. The statement language is optional. |
 | [`identifier`](https://metadata.raid.org/en/latest/core/identifier.html) and [`metadata`](https://metadata.raid.org/en/latest/core/metadata.html) | CKAN `id`, `name`, `owner_org`, and timestamps serve local catalogue operations | RAiD identifiers, registration agency, registered owner/service point, licence and service-managed registration data belong to a future registration workflow. |
 
@@ -58,7 +59,7 @@ Repeating fields accept lists of mappings or JSON strings. CKAN returns the
 groups as JSON strings through the Action API. Use `package_patch` to retain
 omitted values and an empty list to remove the rows of an optional group.
 
-### Title history and language
+### Titles, descriptions and language
 
 The current title uses the Primary type implicitly. Each Composite title row
 stores `text`, `type`, `start`, `end` and optional `language`. The date keys
@@ -68,35 +69,41 @@ map to RAiD `startDate` and `endDate`. The types are under
 `schemaUri` is `https://vocabulary.raid.org/title.type.schema/376`. These
 IDs follow the existing project mapping and the official
 [metadata documentation at revision `f696c2f`](https://github.com/au-research/raid-metadata/tree/f696c2fa53b1c8cfa79966283cb83f2851bd39f4/rtd/docs/source/core).
-The published [v1.6.4 title specification](https://metadata.raid.org/en/v1.6.4/core/titles.html)
-uses a different set of type IDs with the same period and language rules.
+The published v1.6.4 [title](https://metadata.raid.org/en/v1.6.4/core/titles.html)
+and [description](https://metadata.raid.org/en/v1.6.4/core/descriptions.html)
+specifications use different type IDs.
 
-To record a replacement, add the outgoing title as Historical primary with
-its text, start, last day of use and any known language. Update the current
-title and its start in the same save. An ordinary edit to the native title
-remains a correction. The current primary period is open-ended and
-must have started by today. Historical primary periods require both dates
-and must end before today. Active records with title history require an
-explicit current start. The validator treats partial dates as inclusive
-calendar ranges when checking for overlap, so a year-only end and a start
-within the same year overlap. Narrow the dates to month or day precision
-when necessary.
+The form promotes one current acronym and one Objectives description to
+dedicated fields. Additional acronyms and Objectives remain in the repeating
+lists. Any description requires exactly one Primary description, stored in
+CKAN's Markdown-enabled `notes` field.
 
-Existing titles and optional dates retain their storage shape. A current
-title without history and supplementary titles may omit the start for
-compatibility. The RAiD specification defines creation date as the default
-start. This phase leaves undated values as supplied in CKAN. The native and
-Composite fields require no data migration.
+Use **Title dates and history** to record a replacement. Add the outgoing
+primary title with its start and end, then update the current primary title
+and its start in the same save. Ordinary edits are corrections. Historical
+primary periods require both dates and must end before today. Partial dates
+are checked as inclusive calendar ranges and stored at the precision entered.
+The current primary title and supplementary titles default to the record's
+creation date when saved without a start.
 
-For a supplied language, CKAN stores the ISO 639-3 code directly in the
-language field. It maps to `language.id` in the corresponding RAiD text
-block, including `access.statement.language.id`. The corresponding
-`language.schemaUri` is fixed at `https://www.iso.org/standard/74575.html`
-for all three blocks. The extension checks assigned codes against the
-pinned SIL-based register bundled by `python-iso639`, normalizes case and
-leaves omitted languages unspecified. Title text is limited to 100
-characters. Descriptions and access statements are limited to 1,000.
-Switching to open access clears the statement and its language.
+Title and description language defaults to `eng` in both the form and the
+Action API. Set `ckanext.auscope_raid.default_language` in the CKAN configuration
+to use another assigned ISO 639-3 code. CKAN stores the language code in
+the established fields and retains supplied codes on edit. The title and
+description wire mapping in `title_description.serialize_title_description`
+adds the fixed ISO schema URI and uses the registry's established vocabulary
+IDs and type schema URIs. Access statement language remains optional.
+
+Title text is limited to 100 characters and descriptions to 1,000. The form
+displays existing over-limit text and its count and requires a correction
+before saving. The supplied ANSIR workbook has the following over-limit
+cells. Each entry gives the worksheet row and character count after trimming.
+
+| Column | Worksheet row (characters) |
+| --- | --- |
+| `title_primary` | 28 (117), 31 (108), 33 (130), 56 (103), 91 (121) |
+| `description_primary` | 16 (1,071), 53 (1,064), 55 (1,141) |
+| `description_objectives` | 2 (1,338), 4 (1,544), 16 (1,349), 20 (1,071), 22 (1,072), 41 (1,164), 61 (1,099), 81–83 (1,075 each), 86 (1,313), 89 (1,365), 90 (1,670), 91 (2,029) |
 
 ### Contributor position history
 
@@ -297,6 +304,14 @@ clears the group. CKAN file and link resources are managed independently.
   create form creates an active record.
 - CKAN title and description are searchable through standard catalogue search.
   CKAN organization membership, privacy and draft state govern local access.
+
+## Geographic coverage
+
+Use the local Core Compose override described in the [registry development guide](../../../docs/raid-extension.md#develop-core-composite-and-raid-together). The picker requires the current Core checkout. With search configured, open **Geographic coverage**, add a location, and search by place name. You can always paste a node, way or relation URL. Saved records display the last selected label or the URI.
+
+Write `raid_spatial_coverages` as a list of objects or a JSON string containing that list. Each object takes `id`, optional `label`, and optional `place` entries with `text` and `language`. The server derives `schema_uri` from the identifier, rejects duplicate canonical identifiers, and fills omitted description languages with `eng`. The edit form has no language selector and preserves existing language codes. CKAN returns populated location lists as JSON strings. Omit the field in `package_patch` to retain its value or send `[]` to clear it.
+
+`ckanext.auscope_raid.spatial_coverage.serialize_spatial_coverage(dataset)` maps the saved CKAN field to the RAiD `spatialCoverage` fragment. It adds the ISO 639 language scheme, omits empty optional fields, and leaves display labels in CKAN. Registration with an agency remains a separate workflow.
 
 ## Decisions for registration
 

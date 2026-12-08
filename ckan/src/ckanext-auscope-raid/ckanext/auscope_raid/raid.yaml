@@ -7,19 +7,17 @@ before_validators: raid_prepare
 after_validators: raid_validate_record
 
 form_groups:
-  - id: activity
-    heading: About the research activity
-    fields:
-      - title
-      - name
-      - raid_title_start
-      - raid_title_language
-      - raid_titles
-      - notes
-      - raid_description_language
-      - raid_descriptions
-      - raid_start_date
-      - raid_end_date
+  - id: titles
+    heading: Title and alternative titles
+    fields: [title, name, raid_titles]
+    error_fields: [raid_title_start, raid_title_language]
+  - id: descriptions
+    heading: Description and objectives
+    fields: [notes, raid_descriptions]
+    error_fields: [raid_description_language]
+  - id: activity-dates
+    heading: Research activity dates
+    fields: [raid_start_date, raid_end_date]
   - id: contributors
     heading: Contributors
     fields: [raid_contributors]
@@ -31,6 +29,10 @@ form_groups:
     heading: Related research outputs and inputs
     expanded: false
     fields: [raid_related_objects]
+  - id: geographic-coverage
+    heading: Geographic coverage
+    expanded: false
+    fields: [raid_spatial_coverages]
   - id: access
     heading: Ownership and access
     expanded: false
@@ -39,7 +41,7 @@ form_groups:
 
 dataset_fields:
   - field_name: title
-    label: Current primary title
+    label: Primary title
     preset: title
     required: true
     validators: raid_title not_empty
@@ -48,19 +50,19 @@ dataset_fields:
     preset: dataset_slug
   - field_name: raid_title_start
     label: Current primary title start date
-    form_snippet: raid_partial_date.html
+    form_snippet: null
     validators: raid_date ignore_empty
-    help_text: Required when recording primary title history.
+    help_text: Defaults to the date this research activity record was created.
   - field_name: raid_title_language
     label: Current primary title language
     validators: raid_language
-    help_text: ISO 639-3 code, for example fra for French.
+    form_snippet: null
   - field_name: raid_titles
     label: Title history and other titles
     row_label: Title
     preset: composite_repeating
+    validators: raid_title_description_rows
     form_blanks: 0
-    help_text: When replacing the current primary title, record the previous title here with its start and end dates.
     subfields:
       - field_name: text
         label: Title text
@@ -82,12 +84,10 @@ dataset_fields:
         label: Title start date
         form_snippet: raid_partial_date.html
         validators: raid_date
-        help_text: Required for historical primary titles.
       - field_name: end
         label: Title end date
         form_snippet: raid_partial_date.html
         validators: raid_date
-        help_text: Required for historical primary titles.
       - field_name: language
         label: Language
         validators: raid_language
@@ -96,14 +96,16 @@ dataset_fields:
     label: Primary description
     form_snippet: markdown.html
     validators: raid_description
+    help_text: Summarise the research activity.
   - field_name: raid_description_language
     label: Primary description language
     validators: raid_language
-    help_text: ISO 639-3 code, for example fra for French.
+    form_snippet: null
   - field_name: raid_descriptions
     label: Other descriptions
     row_label: Description
     preset: composite_repeating
+    validators: raid_title_description_rows
     form_blanks: 0
     subfields:
       - field_name: text
@@ -142,6 +144,31 @@ dataset_fields:
     label: Research activity end date
     form_snippet: raid_partial_date.html
     validators: raid_date ignore_empty
+  - field_name: raid_spatial_coverages
+    label: Geographic coverage
+    row_label: Location
+    preset: composite_repeating
+    validators: raid_spatial_coverages
+    form_snippet: scheming/form_snippets/raid_spatial_coverages.html
+    form_blanks: 0
+    subfields:
+      - field_name: id
+        label: Location
+        required: true
+        form_snippet: raid_spatial_location.html
+        display_snippet: raid_spatial_location.html
+      - field_name: schema_uri
+        label: Location schema
+        form_snippet: null
+        display_snippet: null
+      - field_name: label
+        label: Location name
+        form_snippet: null
+        display_snippet: null
+      - field_name: place
+        label: Place descriptions
+        form_snippet: raid_spatial_places.html
+        display_snippet: raid_spatial_places.html
   - field_name: raid_contributors
     label: Contributors
     row_label: Contributor
@@ -417,7 +444,7 @@ dataset_fields:
   - field_name: raid_access_statement
     label: Embargo statement
     form_snippet: null
-    validators: raid_description ignore_empty
+    validators: raid_access_statement ignore_empty
   - field_name: raid_access_statement_language
     label: Embargo statement language
     form_snippet: null

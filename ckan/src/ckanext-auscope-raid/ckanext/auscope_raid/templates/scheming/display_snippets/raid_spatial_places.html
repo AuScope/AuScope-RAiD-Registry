@@ -1,0 +1,7 @@
+{% if value %}
+  <ul class="mb-0">
+    {% for place in value %}
+      <li>{{ place.text }}</li>
+    {% endfor %}
+  </ul>
+{% endif %}
