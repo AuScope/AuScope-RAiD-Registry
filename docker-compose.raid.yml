@@ -6,6 +6,8 @@ services:
     build:
       context: ckan
       dockerfile: raid/Dockerfile
+      additional_contexts:
+        auscope-core-source: ${RAID_CORE_BUILD_CONTEXT:-${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}}
       secrets:
         - GIT_AUTH_TOKEN
     command: ["/srv/app/start_ckan_development.sh"]

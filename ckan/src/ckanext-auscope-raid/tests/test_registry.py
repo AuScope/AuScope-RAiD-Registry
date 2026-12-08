@@ -778,16 +778,15 @@ def test_related_objects_api_round_trip_update_and_clear(clients, record, relate
 
 @pytest.mark.parametrize(("changes", "message"), [
     ({"id": ""}, "Required"),
-    ({"scheme": ""}, "Required"),
     ({"type": ""}, "Required"),
-    ({"categories": []}, "Categories 1: Required"),
+    ({"categories": []}, "Categories: Required"),
     ({"categories": [INPUT, INPUT]}, "Select each category once"),
     ({"categories": ["Input"]}, "Select allowed categories"),
     ({"type": "Dataset"}, "Select an allowed value"),
     ({"scheme": "https://arks.org/"}, "Select an allowed value"),
     ({"scheme": "https://www.isbn-international.org/"}, "Select an allowed value"),
     ({"id": HANDLE + "10794/12345"}, "must match the selected scheme"),
-    ({"id": "https://example.org/10.1000/example"}, "Enter a valid HTTPS"),
+    ({"id": "https://example.org/10.1000/example"}, "Enter a valid DOI"),
 ])
 def test_related_objects_api_rejects_invalid_rows(clients, record, related_objects, changes, message):
     invalid = errors(clients[0], "package_create", {
@@ -802,7 +801,7 @@ def test_related_objects_api_rejects_duplicate_identifier(clients, record, relat
     invalid = errors(clients[0], "package_create", {
         **record, RELATED_OBJECTS: [first, duplicate],
     })
-    assert "Related object 2: Identifier is already listed" in str(invalid[RELATED_OBJECTS])
+    assert "Already listed in entry 1" in str(invalid[RELATED_OBJECTS])
 
 
 def test_embargo_is_private_and_open_access_clears_hidden_values(clients, record):
@@ -858,14 +857,28 @@ def test_organization_editor_can_edit_private_record(runtime, clients, organizat
     editor = runtime.request.new_context(base_url=URL,
                                          extra_http_headers={"Authorization": token["token"]})
     try:
-        created = result(admin, "package_create", {**record, "private": True})
+        raid_id = "https://raid.org/10.99999/" + uuid4().hex[:8]
+        created = result(admin, "package_create", {**record, "private": True, "raid_id": raid_id})
+        draft = result(admin, "package_create", {
+            **record, "name": record["name"] + "-draft", "title": "Project1 " + uuid4().hex[:8],
+            "state": "draft", "private": True,
+        })
         record_id = {"id": created["id"]}
+        search = "/raid/relationships/activities"
+        assert editor.get(search, params={"q": raid_id}).json() == {"results": []}
+        assert editor.get(search, params={"q": draft["title"]}).json() == {"results": []}
         assert action(editor, "package_show", record_id).status in {403, 404}
         assert action(editor, "package_patch", {**record_id, "notes": "Denied"}).status in {403, 404}
         result(admin, "organization_member_create", {
             "id": organization["id"], "username": username, "role": "editor",
         })
         assert result(editor, "package_show", record_id)["private"]
+        assert editor.get(search, params={"q": raid_id}).json() == {
+            "results": [{"id": raid_id, "title": created["title"], "registration_status": "registered"}],
+        }
+        assert editor.get(search, params={"q": draft["title"]}).json() == {
+            "results": [{"id": None, "title": draft["title"], "registration_status": "unregistered"}],
+        }
         updated = result(editor, "package_patch", {**record_id, "notes": "Edited by member"})
         assert updated["notes"] == "Edited by member"
         assert updated["private"]
@@ -1110,7 +1123,8 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.locator(".auscope-core-form-group > summary")).to_have_text([
             "Title and alternative titles", "Description and objectives", "Research activity dates",
             "Contributors", "Research organisations",
-            "Related research outputs and inputs", "Geographic coverage", "Ownership and access",
+            "Related research resources (0)", "Alternate identifiers (0)", "Project websites (0)",
+            "Related research activities (0)", "Geographic coverage", "Ownership and access",
         ])
         expect(page.locator(".auscope-core-form-group[open]")).to_have_count(4)
         access_summary = page.locator("#raid-form-access summary")
@@ -1186,7 +1200,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
             objects.get_by_role("button", name="Add related object").press("Enter")
             row = objects.locator("[data-composite-row]").nth(index - 1)
             row.get_by_label("Persistent identifier URL").fill(identifier)
-            row.get_by_label("Identifier scheme").select_option(scheme)
+            expect(row.get_by_label("Identifier scheme")).to_have_value(scheme)
             row.get_by_label("Resource type").select_option(label="Dataset")
         objects.locator("[data-composite-row]").first.get_by_label("Input", exact=True).check()
         objects.locator("[data-composite-row]").first.get_by_label("Output", exact=True).check()
@@ -1230,7 +1244,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         related_summary.click()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.locator("#raid-form-related-objects")).to_have_attribute("open", "")
-        expect(objects.get_by_text("Categories 2: Required", exact=True)).to_be_visible()
+        expect(objects.get_by_text("Entry 2: Categories: Required", exact=True)).to_be_visible()
         expect(titles.get_by_text("Title 2: Primary title periods must not overlap.", exact=True)).to_be_visible()
         expect(page.locator("#raid-form-contributors").get_by_text(
             "Contributor 1, position 2: Position periods must not overlap.", exact=True,
@@ -1239,7 +1253,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.get_by_role("checkbox", name="Project contact")).to_be_checked()
         page.locator('[name="raid_contributors-1-position-1-endDate"]').fill("2024-01")
         historical.get_by_role("textbox", name="Title end date").fill("2024-01")
-        objects.locator("[data-composite-row]").last.get_by_label("Internal Process Document").check()
+        objects.locator("[data-composite-row]").last.get_by_label("Internal process").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
         expect(page.get_by_role("link", name="Research Activity")).to_be_visible()
@@ -1303,6 +1317,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(remaining.get_by_label("Persistent identifier URL")).to_have_attribute(
             "name", "raid_related_objects-1-id",
         )
+        remaining.locator("[data-composite-toggle]").click()
         remaining.get_by_label("Resource type").select_option(label="Software")
         page.locator('.form-actions button[name="save"]').last.click()
         expect(page.get_by_text("Software", exact=True)).to_be_visible()
@@ -1937,5 +1952,244 @@ def test_browser_organisation_picker_reindexes_and_survives_outage(runtime, clie
         shown = result(admin, "package_show", {"id": record["name"]})
         assert not shown.get("raid_organisations")
         assert not page_errors
+    finally:
+        browser.close()
+
+
+def test_relationships_action_round_trip_and_search_permissions(clients, record):
+    admin, anonymous = clients
+    handle = "10.99999/" + uuid4().hex[:8]
+    related = "https://raid.org/" + handle
+    relation = "https://vocabulary.raid.org/relatedRaid.type.schema/"
+    alternate = [{"id": "1", "type": "Internal project ID"},
+                 {"id": "ANSIR-2025-001", "type": "ANSIR project code"}]
+    group = {
+        RELATED_OBJECTS: [{"id": "10.7914/0zmj-7e94", "type": DATASET, "categories": [INPUT, OUTPUT]}],
+        "raid_alternate_identifiers": alternate,
+        "raid_alternate_urls": [{"url": "https://example.org/samwise"}, {"url": "http://example.net/"}],
+        "raid_related_raids": [{"id": handle, "type": relation + "204"},
+                              {"id": related, "type": relation + "202"}],
+    }
+    created = result(admin, "package_create", {**record, **group, "raid_id": "10.99999/abcdef13"})
+    key = {"id": created["id"]}
+    shown = result(admin, "package_show", key)
+    assert shown["raid_id"] == "https://raid.org/10.99999/abcdef13"
+    assert json.loads(shown[RELATED_OBJECTS])[0]["id"] == DOI + "10.7914/0zmj-7e94"
+    assert json.loads(shown[RELATED_OBJECTS])[0]["scheme"] == DOI
+    assert json.loads(shown["raid_alternate_identifiers"]) == alternate
+    assert json.loads(shown["raid_related_raids"])[0]["id"] == related
+    assert not result(admin, "package_patch", {**key, "raid_alternate_urls": []}).get("raid_alternate_urls")
+    assert "already listed" in str(errors(admin, "package_patch", {**key, "raid_alternate_urls": [
+        {"url": "https://EXAMPLE.org:443"}, {"url": "https://example.org/"},
+    ]})).lower()
+    assert "already listed" in str(errors(admin, "package_patch", {**key,
+        "raid_related_raids": [group["raid_related_raids"][0]] * 2,
+    })).lower()
+    assert "cannot relate to itself" in str(errors(admin, "package_patch", {**key,
+        "raid_related_raids": [{"id": "https://doi.org/10.99999/ABCDEF13", "type": relation + "202"}],
+    }))
+    assert "Identifier type: Required" in str(errors(admin, "package_patch", {**key,
+        "raid_alternate_identifiers": [{"id": "ANSIR-2025-001"}],
+    }))
+    assert "required fields" in str(errors(admin, "package_patch", {**key,
+        "raid_alternate_identifiers": [{"external_key": "preserve me when attached to a valid row"}],
+    }))
+    assert "valid HTTP or HTTPS" in str(errors(admin, "package_patch", {**key,
+        "raid_alternate_urls": [{"url": "javascript:alert(1)"}],
+    }))
+
+    acronym = "SAM" + uuid4().hex[:8]
+    private = result(admin, "package_create", {
+        **record, "name": record["name"] + "-private", "title": "Private companion " + uuid4().hex[:8],
+        "private": True, "raid_id": related,
+        "raid_titles": [{"text": acronym, "type": ACRONYM}],
+    })
+    route = "/raid/relationships/activities"
+    for query in (private["title"].upper(), acronym[1:-1].lower(), related, handle, handle[5:-1].upper()):
+        assert anonymous.get(route, params={"q": query}).json() == {"results": []}
+        assert admin.get(route, params={"q": query}).json() == {
+            "results": [{"title": private["title"], "id": related, "registration_status": "registered"}],
+        }, query
+    assert admin.get(route, params={"q": related, "package_id": private["id"]}).json() == {"results": []}
+    assert anonymous.get("/raid/relationships/doi", params={"id": "10.7914/0zmj-7e94"}).status == 403
+    anonymous_search = anonymous.get(route, params={"q": created["title"]})
+    assert {"id": shown["raid_id"], "title": created["title"],
+            "registration_status": "registered"} in anonymous_search.json()["results"]
+    assert "no-store" in anonymous_search.headers["cache-control"]
+    local = result(admin, "package_create", {
+        **record, "name": record["name"] + "-local", "title": "Project1 " + uuid4().hex[:8],
+    })
+    assert anonymous.get(route, params={"q": local["title"][3:].upper()}).json() == {
+        "results": [{"id": None, "title": local["title"], "registration_status": "unregistered"}],
+    }
+
+
+def test_relationship_forms_browser(runtime, clients, record):
+    from playwright.sync_api import expect
+
+    admin, _ = clients
+    suffix = uuid4().hex[:8]
+    target = "https://raid.org/10.99999/" + suffix
+    acronym = "SAFC" + suffix[:4]
+    samwise_title = "Southern Alps Monitoring of Weather-Influenced Seismicity and Erosion"
+    project = result(admin, "package_create", {
+        **record, "name": record["name"] + "-target", "title": "Seismic Array Field Campaign",
+        "raid_id": target, "raid_titles": [{"text": acronym, "type": ACRONYM}],
+    })
+    draft = result(admin, "package_create", {
+        **record, "name": record["name"] + "-draft", "title": "Project1 " + suffix,
+        "state": "draft", "private": True,
+    })
+    current = result(admin, "package_create", {
+        **record, "title": "SAMWISE research activity", "raid_id": "10.99999/6543abcd",
+    })
+    browser = runtime.chromium.launch(executable_path=os.environ.get("PLAYWRIGHT_BROWSER_PATH"))
+    try:
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.set_default_timeout(8000)
+        page.goto(URL + "/user/login")
+        page.locator("#field-login").fill(os.environ["RAID_TEST_ADMIN_NAME"])
+        page.locator("#field-password").fill(os.environ["RAID_TEST_ADMIN_PASSWORD"])
+        page.get_by_role("button", name="Login", exact=True).click()
+        edit = f'{URL}/raid/edit/{current["name"]}'
+        page.goto(edit)
+        objects = page.locator("#raid-form-related-objects")
+        alternates = page.locator("#raid-form-alternate-identifiers")
+        websites = page.locator("#raid-form-project-websites")
+        activities = page.locator("#raid-form-related-raids")
+        for group in (objects, alternates, websites, activities):
+            group.locator("summary").click()
+            expect(group.locator("[data-composite-row]")).to_have_count(0)
+        page.route("**/raid/relationships/doi?*", lambda route: route.fulfill(json={
+            "suggestion": {"title": samwise_title, "type": DATASET, "provider": "DataCite"},
+        }))
+        objects.get_by_role("button", name="Add related object").click()
+        objects.get_by_label("Persistent identifier URL").fill("10.7914/0zmj-7e94")
+        expect(objects.get_by_text("Detected scheme: DOI")).to_be_visible()
+        expect(objects.get_by_label("Identifier scheme")).to_be_hidden()
+        expect(objects.get_by_label("Identifier scheme")).to_have_value(DOI)
+        objects.get_by_role("button", name="Change scheme").click()
+        expect(objects.get_by_label("Identifier scheme")).to_be_focused()
+        objects.get_by_role("button", name="Hide scheme").click()
+        objects.get_by_role("button", name="Look up DOI").click()
+        panel = objects.locator("[data-pid-doi-result]")
+        expect(panel.get_by_text("DataCite", exact=True)).to_be_visible()
+        expect(panel.get_by_text(samwise_title, exact=True)).to_be_visible()
+        expect(panel.get_by_text("Dataset", exact=True)).to_be_visible()
+        expect(objects.get_by_label("Resource title")).to_have_value("")
+        expect(objects.get_by_label("Resource type")).to_have_value("")
+        objects.get_by_role("button", name="Dismiss", exact=True).click()
+        expect(panel).to_be_hidden()
+        expect(objects.get_by_label("Resource title")).to_have_value("")
+        expect(objects.get_by_label("Resource type")).to_have_value("")
+        expect(objects.get_by_role("button", name="Look up DOI")).to_be_focused()
+        objects.get_by_role("button", name="Look up DOI").click()
+        objects.get_by_role("button", name="Apply suggestions").click()
+        expect(panel).to_be_hidden()
+        expect(objects.get_by_text("Suggestions applied.")).to_be_visible()
+        expect(objects.get_by_label("Resource title")).to_have_value(samwise_title)
+        expect(objects.get_by_label("Resource type")).to_have_value(DATASET)
+        assert objects.get_by_role("checkbox", name="Input", exact=True).count() == 1, objects.aria_snapshot()
+        objects.get_by_role("checkbox", name="Input", exact=True).check()
+        objects.get_by_role("checkbox", name="Output", exact=True).check()
+        expect(objects.get_by_role("link", name="Open link")).to_have_attribute("rel", "noopener noreferrer")
+        objects.get_by_role("button", name="Add related object").click()
+        duplicate = objects.locator("[data-composite-row]").last
+        duplicate.get_by_label("Persistent identifier URL").fill("unknown identifier")
+        expect(duplicate.get_by_label("Identifier scheme")).to_be_visible()
+        duplicate.get_by_label("Identifier scheme").select_option(HANDLE)
+        duplicate.get_by_label("Persistent identifier URL").fill("10794/browser")
+        expect(duplicate.get_by_text("Selected scheme: Handle")).to_be_visible()
+        expect(duplicate.get_by_role("button", name="Look up DOI")).to_be_hidden()
+        duplicate.get_by_label("Identifier scheme").select_option("")
+        duplicate.get_by_label("Persistent identifier URL").fill("http://dx.doi.org/10.7914/0ZMJ-7E94")
+        expect(duplicate.get_by_text("Already listed in entry 1.")).to_be_visible()
+        duplicate.get_by_role("button", name="Remove related object").click()
+
+        for identifier, kind in [("1", "Internal project ID"), ("ANSIR-2025-001", "ANSIR project code")]:
+            alternates.get_by_role("button", name="Add alternate identifier").click()
+            row = alternates.locator("[data-composite-row]").last
+            row.get_by_role("textbox", name="Identifier", exact=True).fill(identifier)
+            row.get_by_label("Identifier type").fill(kind)
+        websites.get_by_role("button", name="Add website").click()
+        websites.get_by_label("Website URL").fill("https://example.org/samwise")
+        activities.get_by_role("button", name="Add related activity").click()
+        field = activities.get_by_label("Search the registry")
+        field.fill(draft["title"][3:].upper())
+        draft_result = activities.get_by_role("button", name=draft["title"], exact=False)
+        expect(draft_result).to_be_disabled()
+        expect(draft_result).to_contain_text("Unregistered")
+        expect(activities.get_by_label("RAiD identifier")).to_have_value("")
+        field.fill(acronym[1:].lower())
+        registered = activities.get_by_role("button", name=project["title"], exact=False)
+        expect(registered).to_contain_text("Registered")
+        field.press("ArrowDown")
+        expect(registered).to_be_focused()
+        registered.press("Enter")
+        expect(activities.locator("[data-raid-selected]")).to_contain_text(project["title"])
+        expect(activities.get_by_label("RAiD identifier")).to_have_value(target)
+        relationship = activities.get_by_label("Relationship", exact=False)
+        assert relationship.locator("option[value]:not([value=''])").count() == 8
+        relationship.select_option(label="Is part of")
+        expect(activities.get_by_text("This activity is part of the selected activity.")).to_be_visible()
+        page.locator('.form-actions button[name="save"]').last.click()
+        expect(page.get_by_text("ANSIR-2025-001", exact=True)).to_be_visible()
+        shown = result(admin, "package_show", {"id": current["id"]})
+        assert json.loads(shown[RELATED_OBJECTS])[0]["categories"] == [INPUT, OUTPUT]
+        assert json.loads(shown["raid_related_raids"]) == [{
+            "id": target, "type": "https://vocabulary.raid.org/relatedRaid.type.schema/202",
+        }]
+
+        page.goto(edit)
+        for group in (objects, alternates, websites, activities):
+            group.locator("summary").click()
+        for group in (objects, activities):
+            toggle = group.locator("[data-composite-toggle]")
+            expect(toggle).to_have_attribute("aria-expanded", "false")
+            toggle.click()
+        expect(activities.locator("[data-raid-selected]")).to_contain_text(project["title"])
+        expect(objects.get_by_label("Resource title")).to_have_value(samwise_title)
+        screenshots = os.environ.get("RAID_TEST_SCREENSHOTS")
+        if screenshots:
+            directory = Path(screenshots)
+            directory.mkdir(parents=True, exist_ok=True)
+            for name, width in [("desktop", 1440), ("mobile", 390)]:
+                page.set_viewport_size({"width": width, "height": 1000})
+                page.evaluate("document.fonts.ready")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                # Capture just the four consecutive sections, including the gaps between them.
+                objects.scroll_into_view_if_needed()
+                first = objects.bounding_box()
+                last = activities.bounding_box()
+                page.screenshot(path=directory / f"raid-s08-s11-{name}.png", full_page=True, clip={
+                    "x": first["x"], "y": first["y"] + page.evaluate("scrollY"),
+                    "width": first["width"], "height": last["y"] + last["height"] - first["y"],
+                })
+
+        page.unroute("**/raid/relationships/doi?*")
+        page.route("**/raid/relationships/doi?*", lambda route: route.fulfill(json={"suggestion": None}))
+        objects.get_by_role("button", name="Look up DOI").click()
+        expect(objects.get_by_text("No DOI metadata found.")).to_be_visible()
+        expect(panel).to_be_hidden()
+        page.unroute("**/raid/relationships/doi?*")
+        held_lookups = []
+        page.route("**/raid/relationships/doi?*", lambda route: held_lookups.append(route))
+        with page.expect_request("**/raid/relationships/doi?*"):
+            objects.get_by_role("button", name="Look up DOI").click()
+        expect(objects.get_by_text("Looking up…", exact=True)).to_be_visible()
+        held_lookups[0].fulfill(status=503, json={})
+        expect(objects.get_by_text("DOI lookup is unavailable.")).to_be_visible()
+        expect(objects.get_by_label("Resource title")).to_have_value(samwise_title)
+        activities.get_by_role("button", name="Add related activity").click()
+        manual = activities.locator("[data-composite-row]").last
+        manual.get_by_label("RAiD identifier").fill(current["raid_id"])
+        expect(manual.get_by_text("A research activity cannot relate to itself.")).to_be_visible()
+        manual.get_by_label("RAiD identifier").fill("10.99999/b76543ef")
+        manual.get_by_label("Relationship").select_option(label="Continues")
+        expect(manual.get_by_role("link", name="Open link")).to_have_attribute(
+            "href", "https://raid.org/10.99999/b76543ef",
+        )
+        websites.get_by_label("Website URL").fill("javascript:alert(1)")
+        expect(websites.get_by_text("Enter a valid HTTP or HTTPS website URL.")).to_be_visible()
     finally:
         browser.close()

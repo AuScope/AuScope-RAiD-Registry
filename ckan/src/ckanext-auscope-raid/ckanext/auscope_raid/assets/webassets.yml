@@ -44,3 +44,17 @@ title-description-js:
   extra:
     preload:
       - base/main
+
+relationships-js:
+  contents:
+    - raid-relationships.js
+  output: auscope_raid/%(version)s-raid-relationships.js
+  extra:
+    preload:
+      - base/main
+      - auscope_core/auscope-core-pid-lookup-js
+
+relationships-css:
+  contents:
+    - raid-relationships.css
+  output: auscope_raid/%(version)s-raid-relationships.css

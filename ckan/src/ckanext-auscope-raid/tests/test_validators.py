@@ -275,7 +275,7 @@ def test_current_lead_checks_role_periods():
 
 @pytest.mark.parametrize("identifier", [
     "https://doi.org/10.1000/Example(1)%23",
-    "https://dx.doi.org/10.1000.1/Example/2",
+    "https://doi.org/10.1000.1/Example/2",
     "https://hdl.handle.net/20.500.12345/abc123",
     "https://scicrunch.org/resolver/RRID:AB_2298772",
     "https://scicrunch.org/resolver/RRID:IMSR_JAX:000664",
@@ -286,7 +286,7 @@ def test_related_object_identifier_preserves_resolver_path(identifier):
 
 
 @pytest.mark.parametrize("identifier", [
-    None, 10, " ", "10.1000/example", "http://doi.org/10.1000/example",
+    None, 10, " ",
     "https://doi.org.evil.test/10.1000/example",
     "https://doi.org/10.1000/", "https://doi.org/10.1000/a b",
     "https://doi.org/10.1000/a%z1", "https://doi.org/10.1000/a?b",

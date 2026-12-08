@@ -50,7 +50,10 @@ CKAN Action API data in CKAN's shape.
 | [`date`](https://metadata.raid.org/en/latest/core/dates.html) | `raid_start_date`, `raid_end_date` | Start is required for an active record. End is optional. Date precision is preserved. |
 | [`contributor[]`](https://metadata.raid.org/en/latest/core/contributors.html) | `raid_contributors[]` | One row per ORCID or ISNI URI, with dated administrative position history, leader/contact flags and zero or more CRediT roles. |
 | [`organisation[]`](https://metadata.raid.org/en/v1.6/core/organisations.html) | `raid_organisations[]` | Optional. Each local row contains one organisation and role period. Rows with the same ROR identify the same organisation over time. |
-| [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more relationship categories. |
+| [`relatedObject[]`](https://metadata.raid.org/en/latest/core/relatedObjects.html) | `raid_related_objects[]` | Optional. Each row records one persistent identifier, its scheme, a resource type and one or more categories. |
+| [`alternateIdentifier[]`](https://metadata.raid.org/en/latest/core/alternateIdentifiers.html) | `raid_alternate_identifiers[]` | Optional identifier and free-text type pairs for the same activity. |
+| [`alternateUrl[]`](https://metadata.raid.org/en/latest/core/alternateUrls.html) | `raid_alternate_urls[]` | Optional HTTP or HTTPS project websites. |
+| [`relatedRaid[]`](https://metadata.raid.org/en/latest/core/relatedRaids.html) | `raid_related_raids[]` | Optional RAiD identifiers with a directed relationship type. |
 | [`spatialCoverage[]`](https://metadata.raid.org/en/latest/extended/spatialCoverages.html) | `raid_spatial_coverages[]` | Optional ordered list of named locations, with a canonical OpenStreetMap URI and optional place descriptions. |
 | [`access`](https://metadata.raid.org/en/latest/core/access.html) | `raid_access_type`, `raid_embargo_expiry`, `raid_access_statement`, `raid_access_statement_language` | Open by default. Embargoed access requires private CKAN visibility. Active embargoed records require a full expiry date and statement. The statement language is optional. |
 | [`identifier`](https://metadata.raid.org/en/latest/core/identifier.html) and [`metadata`](https://metadata.raid.org/en/latest/core/metadata.html) | CKAN `id`, `name`, `owner_org`, and timestamps serve local catalogue operations | RAiD identifiers, registration agency, registered owner/service point, licence and service-managed registration data belong to a future registration workflow. |
@@ -244,7 +247,7 @@ status checks. These local records have no ARDC registration payload mapping.
 ### Related objects
 
 This block uses RAiD Metadata Schema **1.0**, section 8, from the `latest`
-documentation reviewed on 24 November 2026. Vocabulary choices come from
+documentation reviewed on 8 December 2026. Vocabulary choices come from
 **RAiD-CL v1.7.2**, released on 11 August 2026. The local form offers the four
 schemes listed in ARDC's service guide. ARK and ISBN are published vocabulary
 terms. The RAiD schema appendix lists both as pending service support.
@@ -256,16 +259,16 @@ terms. The RAiD schema appendix lists both as pending service support.
 
 | Local row key | RAiD property | Values |
 | --- | --- | --- |
-| `id` | `relatedObject.id` | Full HTTPS resolver URL or Wayback snapshot URL. |
+| `id` | `relatedObject.id` | DOI, Handle, RRID or Wayback snapshot. Recognized aliases and bare identifiers are normalized to HTTPS resolver URLs. |
 | `scheme` | `relatedObject.schemaUri` | `https://doi.org/`, `https://hdl.handle.net/`, `https://scicrunch.org/resolver/` or `https://web.archive.org/`. |
 | `type` | `relatedObject.type.id` | One of the 28 RAiD type URIs. The type `schemaUri` is implicit and fixed at `https://vocabulary.raid.org/relatedObject.type.schema/329`. |
 | `categories` | `relatedObject.category[].id` | A list of distinct category URIs with prefix `https://vocabulary.raid.org/relatedObject.category.id/`. Input is `191`, Output is `190`, and Internal Process Document is `192`. Each category `schemaUri` is implicit and fixed at `https://vocabulary.raid.org/relatedObject.category.schemaUri/386`. |
 
 The server checks the format against the selected scheme, including numeric
 Handle prefixes, namespaced RRIDs and a 14-digit Wayback timestamp followed by
-the original absolute HTTP or HTTPS URL. The DOI scheme also accepts
-`https://dx.doi.org/` links. Each populated row needs all four fields, including
-one to three categories. Use a single row for each identifier and select all
+the original absolute HTTP or HTTPS URL. Each row needs an identifier, a type
+and one to three categories. CKAN detects the identifier scheme when omitted.
+Use a single row for each identifier and select all
 applicable categories. DOI duplicate checks compare both resolver aliases and
 ignore DOI name case. DOI and Handle duplicate checks also compare decoded
 identifier names. Local validation checks syntax. Resolver availability,
@@ -279,6 +282,49 @@ that list. It returns the group as a JSON string when populated. Use
 record including the related objects to retain them. The related object form
 uses Composite to add, edit, and remove rows. Removing the last row and saving
 clears the group. CKAN file and link resources are managed independently.
+
+**Look up DOI** asks DataCite and then Crossref when needed. **Apply suggestion**
+copies the proposed title and mapped type into the editable row. The optional
+title is stored locally. Core supplies identifier syntax, the reusable lookup
+control, and a worker-wide provider client with fixed hosts, redirects disabled,
+and connection and read timeouts. RAiD's existing endpoint checks editor
+permissions and maps provider types to the RAiD vocabulary. Categories,
+duplicate validation and serialization remain in the RAiD extension.
+
+### Alternate identifiers, websites and related RAiDs
+
+The three new repeating fields use the same CKAN list/JSON and patch conventions
+as related objects. Alternate identifiers require free-text `id` and `type`.
+Identifier type suggestions are editable. Website rows require `url`, and
+related RAiD rows require the target `id` and a relationship `type` URI.
+Relationship directions are stated from the current activity's perspective.
+
+An importer can populate `raid_id` with an already minted RAiD name. This
+optional Action API field is carried through browser edits. The picker searches
+local activities that the viewer can read, including drafts, by partial title,
+acronym or RAiD identifier. Drafts and activities without a valid RAiD appear
+as unregistered and cannot be selected. An external RAiD can also be entered manually.
+CKAN keeps the selected activity's resolved title in the editor session and
+retrieves it on demand when the card is opened again.
+[RAiD name format](https://metadata.raid.org/en/latest/core/identifier.html)
+[ARDC member and federation API overview](https://documentation.ardc.edu.au/raid/using-the-raid-api)
+
+`ckanext.auscope_raid.relationships.serialize_relationships(record)` produces
+the four canonical RAiD blocks for validated local metadata. It supplies the
+type, category and relationship schema URIs and excludes local display labels.
+Resolve retained legacy vocabulary values before registration.
+The four blocks match the S08–S11 fields and required children published in
+the ARDC Demo and Production OpenAPI 3.1 descriptors. Live acceptance of a
+complete registration payload remains to be verified against the selected
+service point. [Demo OpenAPI](https://api.demo.raid.org.au/docs)
+[Production OpenAPI](https://api.prod.raid.org.au/docs)
+
+The registry currently runs
+without a Schema.org publishing profile. A future profile can map alternate
+identifiers to `identifier` with `PropertyValue` and can evaluate `sameAs`
+for URLs known to identify the same activity. S08 categories and all eight
+S11 directions need an explicit crosswalk before publication; a generic
+`relatedLink` would discard relationship meaning.
 
 ## Validation and publication
 

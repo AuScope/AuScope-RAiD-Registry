@@ -5,7 +5,10 @@ import ckan.plugins.toolkit as toolkit
 from flask import Blueprint, g, jsonify, request
 from ckan.model import Package
 
-from ckanext.auscope_raid import contributor_details, spatial_coverage, title_description, validators
+from ckanext.auscope_raid import (
+    contributor_details, relationship_views, relationships, spatial_coverage, title_description, validators,
+)
+from ckanext.auscope_core.services.urls import website_url
 
 contributor_blueprint = Blueprint("auscope_raid_contributors", __name__)
 
@@ -27,6 +30,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
 
     def get_helpers(self):
         return {
+            "raid_relationship_url": website_url,
             "raid_title_description_form_rows": title_description.form_rows,
             "raid_spatial_place_form_rows": spatial_coverage.place_form_rows,
             "raid_spatial_location_url": spatial_coverage.location_url,
@@ -62,7 +66,7 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
         }
 
     def get_blueprint(self):
-        return contributor_blueprint
+        return [contributor_blueprint, relationship_views.blueprint]
 
     def after_dataset_create(self, context, dataset):
         contributor_details.save_contacts(context, dataset)
@@ -94,6 +98,8 @@ class AuscopeRaidPlugin(plugins.SingletonPlugin):
             "raid_organisation_id": validators.organisation_id,
             "raid_organisation_name": validators.organisation_name,
             "raid_related_object_id": validators.related_object_id,
+            "raid_relationship_rows": relationships.validate_rows,
+            "raid_registered_id": relationships.validate_raid_id,
             "raid_spatial_coverages": spatial_coverage.validate,
         }
 

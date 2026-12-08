@@ -244,6 +244,7 @@ shell to a GitHub token with read access to the Composite repository.
 
 ```sh
 docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
+  --build-context auscope-core-source=../ckanext-auscope-core \
   --secret id=GIT_AUTH_TOKEN \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
@@ -251,6 +252,10 @@ docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
 Use the same plugin order, Scheming configuration and in-image schema as the
 development stack. Add `auscope_raid` before `scheming_datasets` in the
 production environment's `CKAN__PLUGINS`.
+
+Core must contain the shared PID lookup. Build against the local Core checkout
+while testing this change. For a reproducible release, set the context to a Git
+URL with a full compatible Core commit SHA once that revision is available.
 
 ## Disposable test stack
 

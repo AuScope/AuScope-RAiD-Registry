@@ -4,10 +4,11 @@ FROM ckan/ckan-dev:2.12.1 AS wheels
 
 USER root
 COPY raid/requirements.txt /tmp/raid-requirements.txt
+COPY --from=auscope-core-source / /tmp/core/
 # BuildKit uses GIT_AUTH_TOKEN for the private Composite checkout.
 ADD https://github.com/AuScope/ckanext-auscope-composite.git#2b62536825580ff6a49fc1364d13719710e8a688 /tmp/composite/
 RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels \
-    -r /tmp/raid-requirements.txt /tmp/composite
+    -r /tmp/raid-requirements.txt /tmp/core /tmp/composite
 
 COPY src/ckanext-auscope-raid/ /tmp/raid-source/
 RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels /tmp/raid-source

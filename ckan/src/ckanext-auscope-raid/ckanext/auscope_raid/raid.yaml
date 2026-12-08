@@ -26,9 +26,21 @@ form_groups:
     expanded: false
     fields: [raid_organisations]
   - id: related-objects
-    heading: Related research outputs and inputs
+    heading: Related research resources
     expanded: false
     fields: [raid_related_objects]
+  - id: alternate-identifiers
+    heading: Alternate identifiers
+    expanded: false
+    fields: [raid_alternate_identifiers]
+  - id: project-websites
+    heading: Project websites
+    expanded: false
+    fields: [raid_alternate_urls]
+  - id: related-raids
+    heading: Related research activities
+    expanded: false
+    fields: [raid_related_raids]
   - id: geographic-coverage
     heading: Geographic coverage
     expanded: false
@@ -325,17 +337,20 @@ dataset_fields:
     label: Related objects
     row_label: related object
     preset: composite_repeating
+    form_snippet: raid_relationships.html
+    validators: raid_relationship_rows
+    relationship_layout: resource
     help_text: Add a related resource once and select all its applicable categories.
     subfields:
       - field_name: id
         label: Persistent identifier URL
         required: true
-        form_input_type: url
-        validators: raid_related_object_id
-        help_text: Use an HTTPS DOI, Handle or RRID resolver URL, or a timestamped Wayback Machine snapshot URL.
+        display_snippet: raid_relationship_link.html
+        form_placeholder: 10.7914/0zmj-7e94
+        help_text: Enter a DOI, Handle, RRID or timestamped Wayback Machine snapshot URL.
       - field_name: scheme
         label: Identifier scheme
-        required: true
+        display_snippet: null
         choices:
           - value: https://doi.org/
             label: DOI
@@ -409,14 +424,94 @@ dataset_fields:
         label: Categories
         preset: multiple_checkbox
         required: true
-        validators: raid_choice_list
         choices:
           - value: https://vocabulary.raid.org/relatedObject.category.id/191
             label: Input
           - value: https://vocabulary.raid.org/relatedObject.category.id/190
             label: Output
           - value: https://vocabulary.raid.org/relatedObject.category.id/192
-            label: Internal Process Document
+            label: Internal process
+      - field_name: title
+        label: Resource title
+        help_text: Optional. Enter a title or apply a DOI lookup suggestion.
+  - field_name: raid_alternate_identifiers
+    label: Alternate identifiers
+    row_label: alternate identifier
+    preset: composite_repeating
+    form_snippet: raid_relationships.html
+    validators: raid_relationship_rows
+    relationship_layout: identifier
+    subfields:
+      - field_name: id
+        label: Identifier
+        required: true
+        form_placeholder: ANSIR-2025-001
+      - field_name: type
+        label: Identifier type
+        required: true
+        suggestions:
+          - Internal project ID
+          - ANSIR project code
+          - Institutional project ID
+  - field_name: raid_alternate_urls
+    label: Project websites
+    row_label: website
+    preset: composite_repeating
+    form_snippet: raid_relationships.html
+    validators: raid_relationship_rows
+    relationship_layout: website
+    subfields:
+      - field_name: url
+        label: Website URL
+        required: true
+        display_snippet: raid_relationship_link.html
+        form_placeholder: https://example.org/project
+  - field_name: raid_related_raids
+    label: Related research activities
+    row_label: related activity
+    preset: composite_repeating
+    form_snippet: raid_relationships.html
+    validators: raid_relationship_rows
+    relationship_layout: activity
+    subfields:
+      - field_name: id
+        label: RAiD identifier
+        required: true
+        display_snippet: raid_relationship_link.html
+        form_placeholder: https://raid.org/10.99999/1f0ab934
+      - field_name: type
+        label: Relationship
+        required: true
+        choices:
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/204
+            label: Continues
+            direction: This activity continues the selected activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/203
+            label: Is continued by
+            direction: The selected activity continues this activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/201
+            label: Has part
+            direction: The selected activity is part of this activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/202
+            label: Is part of
+            direction: This activity is part of the selected activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/199
+            label: Is source of
+            direction: The selected activity was derived from this activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/200
+            label: Is derived from
+            direction: This activity was derived from the selected activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/198
+            label: Obsoletes
+            direction: This activity supersedes the selected activity.
+          - value: https://vocabulary.raid.org/relatedRaid.type.schema/205
+            label: Is obsoleted by
+            direction: The selected activity supersedes this activity.
+  - field_name: raid_id
+    label: Registered RAiD identifier
+    form_snippet: null
+    display_snippet: raid_relationship_link.html
+    validators: ignore_empty raid_registered_id
   - field_name: owner_org
     label: Organization
     preset: dataset_organization

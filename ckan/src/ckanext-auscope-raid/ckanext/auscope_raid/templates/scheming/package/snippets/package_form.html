@@ -31,11 +31,9 @@
           {% set current_start = schema.dataset_fields | selectattr('field_name', 'equalto', 'raid_title_start') | first %}
           {% snippet 'scheming/form_snippets/raid_title_description.html',
               field=field, data=data, errors=errors, current_start=current_start %}
-        {% elif field.field_name in ['raid_organisations', 'raid_related_objects'] %}
-          {% if field.field_name == 'raid_organisations' %}
-            {% set field = dict(field,
-                help_text=_('Add a row for each period in an organisation’s role history.')) %}
-          {% endif %}
+        {% elif field.field_name == 'raid_organisations' %}
+          {% set field = dict(field,
+              help_text=_('Add a row for each period in an organisation’s role history.')) %}
           {% snippet 'scheming/form_snippets/auscope_composite/composite_repeating.html',
               field=field, data=data, errors=errors, hide_heading=true %}
         {% else %}
@@ -80,6 +78,10 @@
                    data-required-message="{{ _('Enter text.') }}">
                 {{ render_fields(group.fields) }}
               </div>
+            {% elif group.id in ['related-objects', 'alternate-identifiers', 'project-websites', 'related-raids'] %}
+              {% for field in group.fields %}
+                {% snippet 'scheming/form_snippets/raid_relationships.html', field=field, data=data, errors=errors, hide_heading=true %}
+              {% endfor %}
             {% elif group.id == 'activity-dates' %}
               <div class="raid-metadata raid-metadata--activity-dates">{{ render_fields(group.fields) }}</div>
             {% else %}

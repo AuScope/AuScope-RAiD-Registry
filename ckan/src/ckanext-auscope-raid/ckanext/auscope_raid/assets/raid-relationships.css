@@ -1,0 +1,169 @@
+.raid-relationships [data-composite-row-title],
+.raid-relationships [data-raid-card-detail],
+.raid-relationships [data-raid-selected],
+.raid-relationships [data-raid-results] button {
+  overflow-wrap: anywhere;
+}
+
+.raid-relationships [data-raid-card-detail] {
+  display: block;
+  color: var(--auscope-form-muted);
+  font-size: var(--auscope-form-help-size);
+  font-weight: 400;
+}
+
+.raid-relationships__summary {
+  min-width: 0;
+}
+
+.raid-relationships__count {
+  margin-inline-start: .5rem;
+  font-size: var(--auscope-form-help-size);
+  font-weight: 400;
+}
+
+.raid-relationships [data-composite-subfield],
+.raid-relationships [data-composite-content] {
+  min-width: 0;
+}
+
+.raid-relationships__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .25rem;
+}
+
+.raid-activity-search {
+  margin-block-end: .625rem;
+}
+
+.raid-activity-search__results {
+  margin: .25rem 0 0;
+  border: 1px solid var(--auscope-form-control-border, var(--bs-border-color));
+  border-radius: var(--bs-border-radius);
+}
+
+.raid-activity-search__results li + li {
+  border-block-start: 1px solid var(--auscope-color-border, var(--bs-border-color));
+}
+
+.raid-activity-search__results .raid-activity-search__result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: .125rem .5rem;
+  width: 100%;
+  text-align: start;
+  white-space: normal;
+  box-shadow: none;
+}
+
+.raid-activity-search__results .raid-activity-search__result:enabled:is(:hover, :focus-visible) {
+  background: var(--auscope-form-surface, var(--bs-tertiary-bg));
+}
+
+.raid-activity-search__results .raid-activity-search__result:disabled {
+  color: var(--auscope-form-muted, var(--bs-secondary-color));
+  opacity: 1;
+}
+
+.raid-activity-search__result .auscope-core-vocabulary-picker__result-detail {
+  grid-column: 1 / -1;
+}
+
+.raid-activity-search__badge {
+  padding: .0625rem .375rem;
+  border-radius: var(--bs-border-radius-pill);
+  font-size: var(--auscope-form-help-size, .8125rem);
+  background: var(--auscope-form-surface, var(--bs-tertiary-bg));
+}
+
+.raid-activity-search__result:enabled .raid-activity-search__badge {
+  color: var(--auscope-color-primary);
+  background: var(--auscope-form-add-surface, var(--bs-tertiary-bg));
+}
+
+.raid-relationships :is([data-raid-problem], [data-raid-search-status]):empty {
+  display: none;
+}
+
+.raid-relationships__legend {
+  font-size: inherit;
+  margin-bottom: .25rem;
+}
+
+.raid-relationships__status,
+.raid-relationships--resource [data-composite-subfield="title"],
+.raid-relationships--activity [data-composite-subfield] {
+  grid-column: 1 / -1;
+}
+
+.raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-row] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: .75rem;
+}
+
+.raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-content] {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+
+.raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-row] > .auscope-composite__row-header {
+  --auscope-form-action-height: var(--auscope-form-control-height, 2.25rem);
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.raid-relationships [data-composite-subfield] .form-text {
+  margin-block-end: .25rem;
+}
+
+@media (max-width: 575.98px) {
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-row] {
+    row-gap: .5rem;
+  }
+
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-row] > .auscope-composite__row-header {
+    grid-row: 2;
+  }
+}
+
+@media (min-width: 576px) {
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-row] {
+    grid-template-columns: repeat(var(--raid-simple-field-count, 1), minmax(0, 1fr)) auto;
+    column-gap: .75rem;
+    align-items: start;
+  }
+
+  .raid-relationships--identifier {
+    --raid-simple-field-count: 2;
+  }
+
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website)
+    :is([data-composite-content], [data-composite-subfield]) {
+    display: contents;
+  }
+
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) [data-composite-subfield] > label {
+    grid-row: 1;
+  }
+
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website)
+    :is([data-composite-subfield] > input, .auscope-composite__row-header) {
+    grid-row: 2;
+  }
+
+  .raid-relationships:is(.raid-relationships--identifier, .raid-relationships--website) .auscope-composite__row-header {
+    grid-column: -2;
+  }
+
+  .raid-relationships--website .raid-relationships__actions {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}

@@ -1,0 +1,183 @@
+{% asset 'auscope_composite/auscope-composite-js' %}
+{% asset 'auscope_composite/auscope-composite-css' %}
+{% asset 'auscope_raid/relationships-js' %}
+{% asset 'auscope_raid/relationships-css' %}
+{% set layout = field.relationship_layout %}
+{% set card = layout in ['resource', 'activity'] %}
+{% set rows = h.auscope_composite_form_rows(field.field_name, field.subfields, data, 0) %}
+{% set parent_errors = h.auscope_composite_error_list(errors, field.field_name) %}
+
+{% macro render_row(row, index, opened) %}
+  {% set base = field.field_name ~ '-' ~ index %}
+  {% set content = 'auscope-composite-' ~ base ~ '-content' %}
+  {% set identifier = row.get('id') or row.get('url') %}
+  {% set label = row.get('title') or identifier or h.scheming_language_text(field.row_label) ~ ' ' ~ index %}
+  <fieldset class="auscope-composite__row" data-composite-row data-row-index="{{ index }}">
+    <legend class="visually-hidden">{{ h.scheming_language_text(field.row_label) }} <span data-composite-row-number>{{ index }}</span></legend>
+    {% if row.get('auscope-composite-row-reference') %}
+      <input type="hidden" name="{{ base }}-auscope-composite-row-reference" value="{{ row['auscope-composite-row-reference'] }}">
+    {% endif %}
+    <div class="auscope-composite__row-header">
+      {% if card %}
+        <button type="button" class="auscope-composite__toggle" data-composite-toggle
+                aria-expanded="{{ 'true' if opened else 'false' }}" aria-controls="{{ content }}">
+          <span class="auscope-composite__indicator" aria-hidden="true"></span>
+          <span class="raid-relationships__summary">
+            <span data-composite-row-title>{{ label }}</span>
+            <small data-raid-card-detail></small>
+          </span>
+        </button>
+      {% endif %}
+      <button type="button" class="btn btn-danger btn-sm auscope-core-action-remove"
+              data-composite-remove data-remove-label="{{ _('Remove') }} {{ field.row_label }}"
+              aria-label="{{ _('Remove') }} {{ field.row_label }} {{ index }}">
+        <i class="fa fa-minus" aria-hidden="true"></i> {{ _('Remove') }}
+      </button>
+    </div>
+
+    <div id="{{ content }}" class="auscope-composite__content" data-composite-content {% if not opened %}hidden{% endif %}>
+      {% for subfield in field.subfields %}
+        {% set key = subfield.field_name %}
+        {% set name = base ~ '-' ~ key %}
+        {% set input = 'field-' ~ name %}
+        {% set value = row.get(key) or '' %}
+        {% set description = subfield.help_text or layout == 'activity' and key == 'type' %}
+        {% set link_field = (key == 'id' and card) or key == 'url' %}
+        {% set doi_field = layout == 'resource' and key == 'id' %}
+        {% set link = h.raid_relationship_url(value) if link_field else none %}
+        <div data-composite-subfield="{{ key }}" class="auscope-composite__subfield"
+             {% if key == 'scheme' %}id="field-{{ base }}-scheme-options"{% endif %}>
+          {% if layout == 'activity' and key == 'id' %}
+            <div class="auscope-core-vocabulary-picker raid-activity-search">
+              <label class="control-label" for="{{ input }}-search">{{ _('Search the registry') }}</label>
+              <input type="search" id="{{ input }}-search" class="form-control" data-raid-search
+                     placeholder="{{ _('Title, acronym or RAiD identifier') }}" autocomplete="off"
+                     aria-controls="{{ input }}-results" aria-describedby="{{ input }}-search-status">
+              <p id="{{ input }}-search-status" class="form-text auscope-core-vocabulary-picker__status"
+                 data-raid-search-status role="status"></p>
+              <ul id="{{ input }}-results" class="list-unstyled raid-activity-search__results"
+                  data-raid-results aria-label="{{ _('Matching research activities') }}" hidden></ul>
+            </div>
+            <p data-raid-selected hidden></p>
+          {% endif %}
+          {% if key == 'categories' %}
+            <fieldset>
+              <legend class="control-label raid-relationships__legend">{{ subfield.label }} <span class="control-required" aria-hidden="true">*</span></legend>
+              {% set selected = value if h.composite_is_list(value) else [value] if value else [] %}
+              <div class="auscope-composite__checkboxes">
+                {% for item in selected %}
+                  {% set choice = subfield.choices | selectattr('value', 'equalto', item) | first | default(none) %}
+                  {% set option_id = input ~ '-saved-' ~ loop.index %}
+                  <label class="checkbox-inline" for="{{ option_id }}">
+                    <input type="checkbox" id="{{ option_id }}" name="{{ name }}" value="{{ item }}"
+                           aria-labelledby="{{ option_id }}-label" checked>
+                    <span id="{{ option_id }}-label">{{ choice.label if choice else item }}</span>
+                  </label>
+                {% endfor %}
+                {% for choice in subfield.choices if choice.value not in selected %}
+                  {% set option_id = input ~ '-' ~ loop.index %}
+                  <label class="checkbox-inline" for="{{ option_id }}">
+                    <input type="checkbox" id="{{ option_id }}" name="{{ name }}" value="{{ choice.value }}"
+                           aria-labelledby="{{ option_id }}-label">
+                    <span id="{{ option_id }}-label">{{ choice.label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </fieldset>
+          {% else %}
+            <label class="control-label" for="{{ input }}">{{ subfield.label }}
+              {% if subfield.required %}<span class="control-required" aria-hidden="true">*</span>{% endif %}
+            </label>
+            {% if subfield.choices %}
+              <select id="{{ input }}" name="{{ name }}" class="form-control"
+                      {% if subfield.required and (value or index == '__index__') %}required{% endif %}
+                      {% if description %}aria-describedby="{{ input }}-help"{% endif %}>
+                <option value="">{{ _('Detect automatically') if key == 'scheme' else _('Please select') }}</option>
+                {% for choice in subfield.choices %}
+                  <option value="{{ choice.value }}" {% if choice.value == value %}selected{% endif %}
+                          {% if choice.direction %}data-direction="{{ choice.direction }}"{% endif %}>{{ choice.label }}</option>
+                {% endfor %}
+                {% if value and value not in subfield.choices | map(attribute='value') | list %}
+                  <option value="{{ value }}" selected>{{ value }}</option>
+                {% endif %}
+              </select>
+            {% else %}
+              {% if doi_field %}
+                {% snippet 'snippets/auscope_core/pid_lookup.html',
+                    id=input, name=name, value=value, link=link,
+                    required=subfield.required and (value or index == '__index__'),
+                    describedby=input ~ '-help ' ~ base ~ '-problem',
+                    placeholder=subfield.form_placeholder,
+                    scheme_container='field-' ~ base ~ '-scheme-options',
+                    targets=['field-' ~ base ~ '-title', 'field-' ~ base ~ '-type'],
+                    endpoint=h.url_for('auscope_raid_relationships.lookup_doi'),
+                    lookup_context={'package_id': data.get('id') or ''},
+                    form_params=['owner_org'], external_validation=true %}
+              {% else %}
+                <input type="{{ 'url' if key == 'url' and not value else 'text' }}" id="{{ input }}" name="{{ name }}"
+                       class="form-control" value="{{ value }}"
+                       {% if key in ['id', 'url'] and layout != 'identifier' %}inputmode="url" spellcheck="false"{% endif %}
+                       {% if subfield.required and (value or index == '__index__') %}required{% endif %}
+                       {% if description or link_field %}aria-describedby="{{ input ~ '-help ' if description else '' }}{{ base ~ '-problem' if link_field else '' }}"{% endif %}
+                       {% if subfield.suggestions %}list="{{ field.field_name }}-types"{% endif %}
+                       {% if subfield.form_placeholder %}placeholder="{{ subfield.form_placeholder }}"{% endif %}>
+              {% endif %}
+            {% endif %}
+            {% if description %}
+              <p id="{{ input }}-help" class="form-text" {% if layout == 'activity' and key == 'type' %}data-raid-direction{% endif %}>{{ subfield.help_text or '' }}</p>
+            {% endif %}
+          {% endif %}
+          {% if link_field and not doi_field %}
+            <div class="raid-relationships__actions">
+              <a data-raid-external {% if link %}href="{{ link }}"{% else %}hidden{% endif %}
+                 target="_blank" rel="noopener noreferrer">{{ _('Open link') }} <i class="fa fa-external-link" aria-hidden="true"></i></a>
+            </div>
+          {% endif %}
+        </div>
+      {% endfor %}
+      <p id="{{ base }}-problem" class="raid-text-error raid-relationships__status" data-raid-problem role="status"></p>
+    </div>
+  </fieldset>
+{% endmacro %}
+
+<div data-module="raid-relationships" data-layout="{{ layout }}" data-package-id="{{ data.get('id', '') }}"
+     data-own-id="{{ data.get('raid_id') or '' }}"
+     data-duplicate="{{ _('Already listed in entry {row}. Edit or remove this duplicate.') }}"
+     data-invalid-resource="{{ _('Enter a valid identifier that matches its scheme.') }}"
+     data-invalid-website="{{ _('Enter a valid HTTP or HTTPS website URL.') }}"
+     data-invalid-raid="{{ _('Enter a valid RAiD identifier.') }}"
+     data-self-reference="{{ _('A research activity cannot relate to itself.') }}"
+     data-looking="{{ _('Looking up…') }}"
+     data-short-query="{{ _('Enter at least two characters.') }}"
+     data-no-activities="{{ _('No matching activities found. You can enter an external RAiD identifier below.') }}"
+     data-registered="{{ _('Registered') }}"
+     data-unregistered="{{ _('Unregistered') }}"
+     data-found="{{ _('Matching activities found: {count}') }}"
+     data-search-failed="{{ _('Registry search is unavailable. You can enter a RAiD identifier below.') }}"
+     data-search-url="{{ h.url_for('auscope_raid_relationships.search_activities') }}">
+  <section class="auscope-composite raid-relationships raid-relationships--{{ layout }}{% if parent_errors %} has-error{% endif %}"
+           data-module="auscope-composite" data-module-field-name="{{ field.field_name }}"
+           data-module-field-label="{{ field.row_label }}" data-module-required="false">
+    {% if not hide_heading|default(false) %}<h3>{{ field.label }}</h3>{% endif %}
+    {% if field.help_text %}<p class="form-text">{{ field.help_text }}</p>{% endif %}
+    {% if parent_errors %}
+      <div class="auscope-composite__errors" role="alert">{% for error in parent_errors %}<p>{{ error }}</p>{% endfor %}</div>
+    {% endif %}
+    {# An explicit empty form field clears all rows and overrides stale stored values. #}
+    <input type="hidden" name="{{ field.field_name }}" value="">
+    {% if layout == 'identifier' %}
+      <datalist id="{{ field.field_name }}-types">
+        {% for suggestion in field.subfields[1].suggestions %}<option value="{{ suggestion }}">{% endfor %}
+      </datalist>
+    {% endif %}
+    <div class="auscope-composite__rows" data-composite-rows>
+      {% for row in rows %}{{ render_row(row, loop.index, not card or parent_errors) }}{% endfor %}
+    </div>
+    <template data-composite-template>{{ render_row({}, '__index__', true) }}</template>
+    <div class="auscope-composite__actions">
+      <button type="button" class="btn btn-primary auscope-core-action-add" data-composite-add>
+        <i class="fa fa-plus" aria-hidden="true"></i> {{ _('Add') }} {{ field.row_label }}
+      </button>
+    </div>
+  </section>
+</div>

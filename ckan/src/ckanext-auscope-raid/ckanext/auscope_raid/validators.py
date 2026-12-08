@@ -5,8 +5,7 @@ import json
 import os
 import re
 from collections.abc import Mapping
-from datetime import date, datetime
-from urllib.parse import unquote, urlsplit
+from datetime import date
 
 import ckan.plugins.toolkit as tk
 from ckanext.auscope_composite.navl import composite_repeating_validator
@@ -18,20 +17,20 @@ from ckanext.auscope_core.services.vocabulary.ror import (
 from ckanext.scheming.validation import scheming_validator
 from iso639 import Language, LanguageNotFoundError
 
-from ckanext.auscope_raid import contributor_details
+from ckanext.auscope_raid import contributor_details, relationships
 from ckanext.auscope_raid import title_description
+from ckanext.auscope_core.services.identifiers import normalize_pid
 
 
 OPEN = "https://vocabularies.coar-repositories.org/access_rights/c_abf2/"
 EMBARGOED = "https://vocabularies.coar-repositories.org/access_rights/c_f1cf/"
 ORGANISATIONS = "raid_organisations"
-RELATED_OBJECTS = "raid_related_objects"
 LEAD_ORGANISATION = "https://vocabulary.raid.org/organisation.role.schema/182"
 PRIMARY_TITLE = title_description.PRIMARY_TITLE
 CONTRIBUTORS = "raid_contributors"
 POSITION_SCHEMA = "https://vocabulary.raid.org/contributor.position.schema/305"
 LEGACY_POSITION_FIELDS = ("position", "position_start", "position_end")
-GROUPS = ("raid_titles", "raid_descriptions", ORGANISATIONS, RELATED_OBJECTS)
+GROUPS = ("raid_titles", "raid_descriptions", ORGANISATIONS)
 EMBARGO_FIELDS = ("raid_embargo_expiry", "raid_access_statement")
 ACCESS_LANGUAGE = "raid_access_statement_language"
 DATE_PATTERN = re.compile(r"([0-9]{4})(?:-([0-9]{2})(?:-([0-9]{2}))?)?")
@@ -42,20 +41,6 @@ ORCID = re.compile(
 )
 ISNI = re.compile(r"(?:https?://)?isni\.org/(?:isni/)?([0-9]{15}[0-9X])/?",
                   re.IGNORECASE | re.ASCII)
-DOI_RESOLVER = "https://doi.org/"
-LEGACY_DOI_RESOLVER = "https://dx.doi.org/"
-HANDLE_RESOLVER = "https://hdl.handle.net/"
-RRID_RESOLVER = "https://scicrunch.org/resolver/"
-ARCHIVE_RESOLVER = "https://web.archive.org/"
-DOI_PATH = re.compile(r"10\.[0-9]+(?:\.[0-9]+)*/[^?#]+")
-RELATED_OBJECT_FORMATS = {
-    DOI_RESOLVER: DOI_PATH,
-    LEGACY_DOI_RESOLVER: DOI_PATH,
-    HANDLE_RESOLVER: re.compile(r"[0-9]+(?:\.[0-9]+)*/[^?#]+"),
-    RRID_RESOLVER: re.compile(r"RRID:[A-Za-z0-9]+_[A-Za-z0-9_.:-]+"),
-    ARCHIVE_RESOLVER: re.compile(r"web/([0-9]{14})/(https?://.+)"),
-}
-INVALID_URL_CHARACTERS = re.compile(r'[\s\x00-\x1f\x7f<>"\\]|%(?![0-9a-fA-F]{2})')
 
 
 def _text(value, limit=None):
@@ -221,32 +206,11 @@ def organisation_name(value):
     return _text(value, 512)
 
 
-def _valid_archive_snapshot(match):
-    try:
-        timestamp = match[1]
-        datetime.fromisoformat(f"{timestamp[:8]}T{timestamp[8:]}")
-        original = urlsplit(match[2])
-        return bool(original.hostname and original.username is None
-                    and (original.port is None or original.port > 0))
-    except ValueError:
-        return False
-
-
 def related_object_id(value):
-    value = _text(value)
-    if not value:
-        raise tk.Invalid(tk._("Enter a persistent identifier URL."))
-    if not INVALID_URL_CHARACTERS.search(value):
-        lower_value = value.lower()
-        for resolver, pattern in RELATED_OBJECT_FORMATS.items():
-            if not lower_value.startswith(resolver):
-                continue
-            suffix = value[len(resolver):]
-            match = pattern.fullmatch(suffix)
-            if match and (resolver != ARCHIVE_RESOLVER or _valid_archive_snapshot(match)):
-                return resolver + suffix
-            break
-    raise tk.Invalid(tk._("Enter a valid HTTPS DOI, Handle, RRID or Web Archive snapshot URL."))
+    result = normalize_pid(value)
+    if not result:
+        raise tk.Invalid(tk._("Enter a valid DOI, Handle, RRID or Web Archive snapshot identifier."))
+    return result[0]
 
 
 def prepare(key, data, errors, context):
@@ -255,6 +219,12 @@ def prepare(key, data, errors, context):
         if extra_key[0] == "extras" and extra_key[-1] == "key" and str(value).startswith("raid_"):
             _issue(errors, "extras_validation", tk._("Supply RAiD metadata as named fields."))
             break
+    package = context.get("package")
+    identifier_key = (relationships.RAID_ID,)
+    if package and data.get(identifier_key, tk.missing) is tk.missing:
+        stored_identifier = package.extras.get(relationships.RAID_ID)
+        if stored_identifier:
+            data[identifier_key] = stored_identifier
     access_key = ("raid_access_type",)
     if data.get(access_key) in (None, "", tk.missing):
         data[access_key] = OPEN
@@ -262,7 +232,6 @@ def prepare(key, data, errors, context):
         for field in (*EMBARGO_FIELDS, ACCESS_LANGUAGE):
             data[(field,)] = ""
     title_description.prepare_optional_rows(data.get(("__extras",), {}))
-    package = context.get("package")
     previous = package.extras if package else {}
     for text_field, language_field in (("title", "raid_title_language"),
                                        ("notes", "raid_description_language")):
@@ -391,14 +360,10 @@ def _check_group_choices(errors, field, rows, subfields):
                     continue
                 values = value if isinstance(value, list) else [value]
                 if any(item not in allowed for item in values):
-                    message = (tk._("{label} {row}: Select allowed categories.")
-                               if field == RELATED_OBJECTS
-                               else tk._("{label} {row}: Use CRediT roles."))
+                    message = tk._("{label} {row}: Use CRediT roles.")
                     _issue(errors, field, message.format(label=subfield["label"], row=number))
                 elif len(set(values)) != len(values):
-                    message = (tk._("{label} {row}: Select each category once.")
-                               if field == RELATED_OBJECTS
-                               else tk._("{label} {row}: Select each role once."))
+                    message = tk._("{label} {row}: Select each role once.")
                     _issue(errors, field, message.format(label=subfield["label"], row=number))
             elif value not in (None, "") and value not in allowed:
                 _issue(errors, field, tk._("{label} {row}: Select an allowed value.").format(
@@ -668,30 +633,6 @@ def _check_organisations(errors, rows, draft, today):
             _issue(errors, ORGANISATIONS, tk._("Select a Lead Research Organisation."))
 
 
-def _check_related_objects(errors, rows):
-    identifiers = set()
-    for number, row in enumerate(rows, 1):
-        identifier = row["id"]
-        scheme = row["scheme"]
-        if identifier.startswith(LEGACY_DOI_RESOLVER):
-            identifier = DOI_RESOLVER + identifier.removeprefix(LEGACY_DOI_RESOLVER)
-        if not identifier.startswith(scheme):
-            _issue(errors, RELATED_OBJECTS, tk._(
-                "Related object {row}: Identifier URL must match the selected scheme."
-            ).format(row=number))
-        # DOI names are case-insensitive. Preserve URL case in storage and links.
-        key = identifier
-        if scheme in (DOI_RESOLVER, HANDLE_RESOLVER):
-            key = unquote(identifier, errors="surrogateescape")
-        if scheme == DOI_RESOLVER:
-            key = key.casefold()
-        if key in identifiers:
-            _issue(errors, RELATED_OBJECTS, tk._(
-                "Related object {row}: Identifier is already listed."
-            ).format(row=number))
-        identifiers.add(key)
-
-
 @scheming_validator
 def validate_record(_field, schema):
     group_fields = {
@@ -718,8 +659,6 @@ def validate_record(_field, schema):
                 _check_titles(data, errors, rows, draft, today)
             if name == ORGANISATIONS and not errors.get((name,)):
                 _check_organisations(errors, rows, draft, date.today())
-            if name == RELATED_OBJECTS and not errors.get((name,)):
-                _check_related_objects(errors, rows)
         if _value(data, "raid_descriptions") and not _value(data, "notes") and not errors.get(("notes",)):
             _issue(errors, "notes", tk._("Enter a primary description when adding other descriptions."))
         for language_field, text_field in (

@@ -1,0 +1,7 @@
+{% set value = value if value is defined else data.get(field.field_name) %}
+{% set link = h.raid_relationship_url(value) %}
+{% if link %}
+  <a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ value }}</a>
+{% else %}
+  {{ value }}
+{% endif %}
