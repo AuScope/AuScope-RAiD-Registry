@@ -904,21 +904,20 @@ def test_incomplete_draft_requires_metadata_to_activate(clients, record):
 
 
 def assert_responsive_form_page(page):
-    layout = page.locator(".auscope-core-form-page")
-    sidebar = layout.locator(":scope > .secondary")
+    from playwright.sync_api import expect
+
+    layout = page.locator(".auscope-core-form-page.no-nav")
     main = layout.locator(":scope > .primary")
+    expect(layout.locator(":scope > .secondary")).to_have_count(0)
+    expect(page.get_by_role("navigation", name="Breadcrumb").locator(".breadcrumb")).to_be_visible()
     original_viewport = page.viewport_size
     for width in (1200, 390, 320):
         page.set_viewport_size({"width": width, "height": 960})
-        sidebar_box = sidebar.bounding_box()
+        layout_box = layout.bounding_box()
         main_box = main.bounding_box()
         assert page.evaluate("document.documentElement.scrollWidth") == width
-        if width == 1200:
-            assert sidebar_box["x"] < main_box["x"]
-            assert sidebar_box["y"] == pytest.approx(main_box["y"], abs=0.5)
-        else:
-            assert sidebar_box["x"] == main_box["x"]
-            assert sidebar_box["y"] < main_box["y"]
+        assert main_box["x"] == pytest.approx(layout_box["x"], abs=1)
+        assert main_box["width"] == pytest.approx(layout_box["width"], abs=2)
         for selector in (".auscope-core-form-header", ".auscope-core-form-actions"):
             box = layout.locator(selector).bounding_box()
             assert 0 <= box["x"] < box["x"] + box["width"] <= width
@@ -1110,6 +1109,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         expect(page.locator("form.search-form")).to_have_attribute("action", "/raid/")
         page.locator(".main-navbar").get_by_role("link", name="Research Activities").click()
         expect(page).to_have_url(f"{URL}/raid/")
+        expect(page.locator(".wrapper > aside.secondary")).to_be_visible()
         page.get_by_role("link", name="Create Research Activity").click()
         expect(page).to_have_url(f"{URL}/raid/new")
         expect(page).to_have_title("Create Research Activity - AuScope RAiD Registry")
@@ -1256,6 +1256,7 @@ def test_browser_create_display_edit_and_remove(runtime, clients, organization, 
         objects.locator("[data-composite-row]").last.get_by_label("Internal process").check()
         page.get_by_role("button", name="Create research activity").click()
         expect(page.get_by_text("Browser second title", exact=True)).to_be_visible()
+        expect(page.locator(".wrapper > aside.secondary")).to_be_visible()
         expect(page.get_by_role("link", name="Research Activity")).to_be_visible()
         expect(page.get_by_role("link", name=ORCID)).to_be_visible()
         expect(page.get_by_text("Co-investigator or Collaborator (2022 – 2024-01)")).to_be_visible()

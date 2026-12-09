@@ -1,5 +1,7 @@
 {% ckan_extends %}
 
+{% set auscope_full_width_form = dataset_type == 'raid' %}
+
 {% block subtitle %}
   {% if dataset_type == 'raid' %}{{ _('Edit Research Activity') }}{% else %}{{ super() }}{% endif %}
 {% endblock %}

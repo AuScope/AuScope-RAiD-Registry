@@ -163,6 +163,12 @@ RAiD stack after signing in. For edit, open an existing activity from
 edit route is `/raid/edit/<name>`. The pinned Core wheel enables both the
 shared form groups and the shared form page in the standard stack.
 
+RAiD's create and metadata edit templates set `auscope_full_width_form`.
+With a Core build that supports this flag, CKAN renders the metadata form
+across the full content area and omits the sidebar. The existing section,
+breadcrumb, validation and action templates still supply the form content.
+Use the Core development override above to test the layout from local source.
+
 ### Reference implementations
 
 | Repository | Presentation carried into Core | Workflow owned by the repository |
@@ -177,10 +183,10 @@ The [PIDINST form sources](https://github.com/AuScope/AuScope-instrument-registr
 matched the local mirror for the stage snippet, action template, edit
 navigation and both relevant CSS files. The reference templates and
 styles use CKAN columns and stage classes, plus native links and submit
-buttons. Data and Sample also select full-width form layouts for some
-routes. Core styles the CKAN columns the consumer supplies, including
-RAiD's existing sidebar, and uses CSS wrapping for stages. Field and
-workflow scripts stay in the consumer extensions.
+buttons. Data and Sample omit the sidebar in their page templates and use a
+12-column primary area for create and edit. PIDINST follows the same pattern.
+Core makes the layout a per-template opt-in. Field and workflow scripts stay
+in the consumer extensions.
 
 ### Files changed
 
