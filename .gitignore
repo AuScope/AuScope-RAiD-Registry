@@ -11,6 +11,7 @@ local/*
 
 .vscode/
 .env.dev
+.env.prod
 ignore/
 
 .env.local
@@ -23,3 +24,4 @@ __pycache__/
 .tmp_pycache/
 
 .env.raid
+.env.legacy

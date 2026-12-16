@@ -1,26 +1,39 @@
-name: Build - Dev and Prod Images
+name: Build RAiD Production Image
 
 on:
   push:
-    branches:
-      - master
-
+    branches: ['**']
   workflow_dispatch:
     inputs:
       no_cache:
         description: Build image without Docker cache
-        required: false
-        default: false
         type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/auscope/auscope-ckan-raid
 
 jobs:
   build-and-push-ghcr:
+    # Use the repository's default branch even if it is renamed.
+    if: >-
+      github.repository == 'AuScope/AuScope-RAiD-Registry' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
+    concurrency:
+      # Default-branch runs share a lock through promotion of latest.
+      group: raid-production-${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'default' || github.ref }}
+      cancel-in-progress: false
 
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -29,27 +42,37 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ vars.USERNAME }}
-          password: ${{ secrets.TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set build metadata
-        id: meta
-        run: |
-          echo "branch_name=${GITHUB_REF#refs/heads/}" >> "$GITHUB_OUTPUT"
-          echo "commit_sha=$(echo "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
-          echo "tag=ghcr.io/auscope/auscope-ckan-pidinst:latest" >> "$GITHUB_OUTPUT"
-
-      - name: Build and Push Docker image to GHCR
+      - name: Build and publish the commit image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: ./ckan
-          file: ./ckan/Dockerfile
-          tags: ${{ steps.meta.outputs.tag }}
+          file: ./ckan/raid/Dockerfile
           push: true
-          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache || false }}
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache }}
           build-args: |
-            BRANCH_NAME=${{ steps.meta.outputs.branch_name }}
-            COMMIT_SHA=${{ steps.meta.outputs.commit_sha }}
+            CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1
           labels: |
-            branch=${{ steps.meta.outputs.branch_name }}
-            commit_sha=${{ steps.meta.outputs.commit_sha }}
+            org.opencontainers.image.title=AuScope RAiD Registry
+            org.opencontainers.image.description=CKAN production image for the AuScope RAiD Registry
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Promote the current default-branch image to latest
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.default_branch')
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits?per_page=1" --jq '.[0].sha')
+          if [[ "$GITHUB_REF" != "refs/heads/$default_branch" || "$GITHUB_SHA" != "$head_sha" ]]; then
+            echo "The run is no longer at the default-branch head. The SHA tag is available."
+            exit 0
+          fi
+
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"

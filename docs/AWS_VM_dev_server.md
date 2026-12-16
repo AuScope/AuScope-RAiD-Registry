@@ -1,5 +1,7 @@
 # Quick Guide
 
+This guide uses the legacy AuScope Instrument Registry checkout on the development VM. See the [RAiD README](../README.md#run-locally) for local RAiD development.
+
 **To connect:**
 You need the private key: `ckan-dev`
 
@@ -42,13 +44,13 @@ git clone https://github.com/AuScope/AuScope-instrument-registry.git .
 
 ## 3. Create docker-compose.yml
 
-Create or use existing docker-compose.yml. Example structure:
+Use the development Compose configuration from the Instrument Registry checkout. Set `COMPOSE_FILE` in your shell if the deployment uses a custom filename.
 
 ## 4. Start CKAN
 
 ```bash
 cd /opt/ckan
-docker compose -f docker-compose.dev.yml up -d
+docker compose up -d
 ```
 
 ## 5. Check logs
@@ -131,7 +133,7 @@ docker compose logs -f
 docker compose exec ckan bash
 
 # Rebuild CKAN container after code changes
-docker compose -f docker-compose.dev.yml up -d --build ckan
+docker compose up -d --build ckan
 ```
 
 # Open the AWS Ubuntu VM in VS Code (Remote – SSH)

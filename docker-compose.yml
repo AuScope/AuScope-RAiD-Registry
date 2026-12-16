@@ -1,42 +1,29 @@
-version: "3"
-
-
-volumes:
-  ckan_storage:
-  pg_data:
-  solr_data:
+name: auscope-raid-bootstrap
 
 services:
-
-  nginx:
-    container_name: ${NGINX_CONTAINER_NAME}
-    build:
-      context: nginx/
-      dockerfile: Dockerfile
-    networks:
-      - webnet
-      - ckannet
-    depends_on:
-      ckan:
-        condition: service_healthy
-    ports:
-      - "0.0.0.0:${NGINX_SSLPORT_HOST}:${NGINX_SSLPORT}"
-    
   ckan:
-    container_name: ${CKAN_CONTAINER_NAME}
-    user: "root"
+    image: auscope-raid-ckan:2.12.1-dev
     build:
-      context: ckan/
-      dockerfile: Dockerfile
-      args:
-        - TZ=${TZ}
-    networks:
-      - ckannet
-      - dbnet
-      - solrnet
-      - redisnet
-    env_file:
-      - .env
+      context: ckan
+      dockerfile: raid/Dockerfile
+      additional_contexts:
+        auscope-core-source: ${RAID_CORE_BUILD_CONTEXT:-${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}}
+    command: ["/srv/app/start_ckan_development.sh"]
+    environment:
+      CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
+      CKAN__SITE_TITLE: AuScope RAiD Registry
+      CKAN_SITE_ID: auscope-raid
+      CKAN_SITE_URL: http://localhost:${RAID_CKAN_PORT:-5012}
+      CKAN_STORAGE_PATH: /var/lib/ckan
+      CKAN_SQLALCHEMY_URL: postgresql://raid_ckan:${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}@db/raid_ckan
+      CKAN_SOLR_URL: http://solr:8983/solr/ckan
+      CKAN_REDIS_URL: redis://redis:6379/0
+      CKAN_SYSADMIN_NAME: ${RAID_ADMIN_NAME:-raid_admin}
+      CKAN_SYSADMIN_EMAIL: ${RAID_ADMIN_EMAIL:-raid-admin@example.test}
+      CKAN_SYSADMIN_PASSWORD: ${RAID_ADMIN_PASSWORD:?Set RAID_ADMIN_PASSWORD in .env.raid}
+      AUSCOPE_ORCID_ENVIRONMENT: ${AUSCOPE_ORCID_ENVIRONMENT:-production}
+      AUSCOPE_ORCID_CLIENT_ID: ${AUSCOPE_ORCID_CLIENT_ID:-}
+      AUSCOPE_ORCID_CLIENT_SECRET: ${AUSCOPE_ORCID_CLIENT_SECRET:-}
     depends_on:
       db:
         condition: service_healthy
@@ -44,70 +31,55 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    ports:
+      - "127.0.0.1:${RAID_CKAN_PORT:-5012}:5000"
     volumes:
       - ckan_storage:/var/lib/ckan
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:5000"]
-    
-  datapusher:
-    container_name: ${DATAPUSHER_CONTAINER_NAME}
-    networks:
-      - ckannet
-      - dbnet
-    image: ckan/ckan-base-datapusher:${DATAPUSHER_VERSION}
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8800"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/api/3/action/status_show"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   db:
-    container_name: ${POSTGRESQL_CONTAINER_NAME}
+    image: auscope-raid-postgres:17.10-alpine
     build:
-      context: postgresql/
-    networks:
-      - dbnet
+      context: postgresql
+      dockerfile: Dockerfile.raid
     environment:
-      - POSTGRES_USER
-      - POSTGRES_PASSWORD
-      - POSTGRES_DB
-      - CKAN_DB_USER
-      - CKAN_DB_PASSWORD
-      - CKAN_DB
-      - DATASTORE_READONLY_USER
-      - DATASTORE_READONLY_PASSWORD
-      - DATASTORE_DB
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${RAID_POSTGRES_PASSWORD:?Set RAID_POSTGRES_PASSWORD in .env.raid}
+      CKAN_DB_USER: raid_ckan
+      CKAN_DB_PASSWORD: ${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}
+      CKAN_DB: raid_ckan
     volumes:
       - pg_data:/var/lib/postgresql/data
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
-     
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "raid_ckan"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   solr:
-    container_name: ${SOLR_CONTAINER_NAME}
-    networks:
-      - solrnet
-    image: ckan/ckan-solr:${SOLR_IMAGE_VERSION}
+    image: ckan/ckan-solr:2.12-solr9.9
     volumes:
       - solr_data:/var/solr
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8983/solr/"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8983/solr/ckan/admin/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   redis:
-    container_name: ${REDIS_CONTAINER_NAME}
-    image: redis:${REDIS_VERSION}
-    networks:
-      - redisnet
-    restart: unless-stopped
+    image: redis:7.4.12-alpine
     healthcheck:
-      test: ["CMD", "redis-cli", "-e", "QUIT"]
-    
-networks:
-  webnet:
-  ckannet:
-  solrnet:
-    internal: true
-  dbnet:
-    internal: true
-  redisnet:
-    internal: true
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  ckan_storage:
+  pg_data:
+  solr_data:

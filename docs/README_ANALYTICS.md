@@ -39,9 +39,11 @@ RUDDERSTACK_DATA_PLANE_URL=https://your-dataplane.example.com
 
 ### 2. Rebuild and start
 
+Run these commands from your legacy PIDINST Compose project. Set `COMPOSE_FILE` in your shell if the project uses a custom filename.
+
 ```bash
-docker compose -f docker-compose.dev.yml build ckan-dev
-docker compose -f docker-compose.dev.yml up -d ckan-dev
+docker compose build ckan-dev
+docker compose up -d ckan-dev
 ```
 
 ### 3. Verify

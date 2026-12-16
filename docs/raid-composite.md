@@ -12,16 +12,14 @@ The registry installs `ckanext-auscope-composite` 0.1.0 and enables its
 
 ## Build and configuration
 
-BuildKit fetches the pinned Composite commit from GitHub using a build secret.
-Set `GIT_AUTH_TOKEN` in your shell to a GitHub token with read access to
-`AuScope/ckanext-auscope-composite`. The builder creates wheels and the
-runtime image installs them. See the [RAiD setup](../README.md#run-locally).
+BuildKit fetches the pinned Composite commit from GitHub. The builder creates
+wheels and the runtime image installs them. See the [RAiD setup](../README.md#run-locally).
 
 ```sh
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --build --wait --wait-timeout 240
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --build --wait --wait-timeout 240
 ```
 
-The same Dockerfile and build secret are used in the
+The same Dockerfile is used in the
 [local production-base build](raid-extension.md#production-base-image).
 
 Enable `auscope_composite` before `scheming_datasets` in `ckan.plugins`
@@ -74,11 +72,11 @@ visibility and server-side URL validation.
 
 Use a separate Compose project for the tests. The commands below use PowerShell,
 uv and Microsoft Edge. For another Chromium installation, set
-`PLAYWRIGHT_BROWSER_PATH` to its executable. Set the build secret before building.
+`PLAYWRIGHT_BROWSER_PATH` to its executable.
 
 ```powershell
 $env:RAID_CKAN_PORT = '5013'
-$stack = @('-p', 'auscope-raid-composite-test', '--env-file', '.env.raid', '-f', 'docker-compose.raid.yml', '-f', 'docker-compose.raid.composite-test.yml')
+$stack = @('-p', 'auscope-raid-composite-test', '--env-file', '.env.raid', '-f', 'docker-compose.yml', '-f', 'docker-compose.raid.composite-test.yml')
 docker compose @stack up -d --build --wait --wait-timeout 240
 $env:RAID_TEST_URL = 'http://localhost:5013'
 $env:PLAYWRIGHT_BROWSER_PATH = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'

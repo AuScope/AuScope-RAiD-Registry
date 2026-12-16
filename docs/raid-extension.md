@@ -6,8 +6,8 @@ image installs a wheel built from this directory. Rebuild the RAiD CKAN service
 to pick up edits.
 
 ```powershell
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml build ckan
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --no-build --no-deps --wait ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml build ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --no-build --no-deps --wait ckan
 ```
 
 ## Develop Core, Composite and RAiD together
@@ -22,7 +22,7 @@ writes generated package metadata to the mounted checkouts during startup.
 In PowerShell, start a fresh stack with the override:
 
 ```powershell
-$raid = @('-p', 'auscope-raid-bootstrap', '--env-file', '.env.raid', '-f', 'docker-compose.raid.yml')
+$raid = @('-p', 'auscope-raid-bootstrap', '--env-file', '.env.raid', '-f', 'docker-compose.yml')
 $raidCore = $raid + @('-f', 'docker-compose.raid.core-dev.yml')
 docker compose @raidCore up -d --build --wait --wait-timeout 240
 ```
@@ -245,13 +245,11 @@ CKAN secret across its workers.
 
 From the application repository root, build with the production runtime base.
 The Dockerfile packages RAiD from the application checkout and fetches Core
-and Composite at their pinned GitHub commits. Set `GIT_AUTH_TOKEN` in your
-shell to a GitHub token with read access to the Composite repository.
+and Composite at their pinned revisions. The command below supplies a local Core checkout.
 
 ```sh
 docker build --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
   --build-context auscope-core-source=../ckanext-auscope-core \
-  --secret id=GIT_AUTH_TOKEN \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
 
@@ -268,11 +266,11 @@ URL with a full compatible Core commit SHA once that revision is available.
 From the application repo, use the following PowerShell commands with
 installed Docker, uv and Edge. The test project has its own database and
 search index. Set `PLAYWRIGHT_BROWSER_PATH` to another Chromium executable
-when appropriate. Set the build secret as described above before building.
+when appropriate.
 
 ```powershell
 $env:RAID_CKAN_PORT = '5014'
-$raidTestStack = @('-p', 'auscope-raid-phase2b-test', '--env-file', '.env.raid', '-f', 'docker-compose.raid.yml')
+$raidTestStack = @('-p', 'auscope-raid-phase2b-test', '--env-file', '.env.raid', '-f', 'docker-compose.yml')
 docker compose @raidTestStack up -d --build --wait --wait-timeout 240
 $env:RAID_TEST_URL = 'http://localhost:5014'
 $env:PLAYWRIGHT_BROWSER_PATH = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
@@ -309,10 +307,8 @@ hashes matched the first build.
 | Composite fixture API and headless Edge | 5 passed after narrowing the conditional URL test selector to the visible control |
 | ROR lookup | Live search returned Curtin University. The browser suite also exercised selection and outage handling. |
 
-An anonymous build stopped at the private Composite repository. BuildKit
-needs a token with repository read access. The independent builds produced
-different image and wheel digests. Base image tags and build tooling are
-still resolved at build time.
+The independent builds produced different image and wheel digests. Base image
+tags and build tooling are still resolved at build time.
 
 ## Phase 2B verification
 

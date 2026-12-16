@@ -2,6 +2,8 @@
 
 ## Overview
 
+Run the Docker commands in this guide from your legacy PIDINST Compose project. Set `COMPOSE_FILE` in your shell if the project uses a custom filename.
+
 This analytics implementation tracks user interactions for conversion and stewardship metrics using RudderStack. Event data is forwarded to a downstream analytics destination (e.g. Amplitude, Mixpanel, or a data warehouse).
 
 Event tracking is split between the backend (Python/RudderStack SDK) and the frontend (RudderStack JS SDK). Neither layer sends PII — no email, username, display name, dataset title, resource name, or raw DOI value is included in any event payload.
@@ -55,8 +57,8 @@ When `RUDDERSTACK_ENABLED` is not `true`, all backend events are silently droppe
 
 ```bash
 # Install Python SDK (already in requirements.txt — rebuild the image)
-docker compose -f docker-compose.dev.yml build ckan-dev
-docker compose -f docker-compose.dev.yml up -d ckan-dev
+docker compose build ckan-dev
+docker compose up -d ckan-dev
 ```
 
 ### Verify Setup
@@ -256,7 +258,7 @@ docs/
 
 2. Check CKAN container logs:
    ```bash
-   docker compose -f docker-compose.dev.yml logs -f ckan-dev | grep -i analytics
+   docker compose logs -f ckan-dev | grep -i analytics
    ```
 
 3. Open browser DevTools → Network tab, filter by `api/analytics` or `rudderstack`.

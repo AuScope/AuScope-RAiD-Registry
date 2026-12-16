@@ -7,7 +7,7 @@ for repeating metadata and CKAN Scheming for forms, display and persistence.
 ## Installation
 
 This directory is part of the application repository. The application's
-`docker-compose.raid.yml` builds a wheel from this source. Rebuild the CKAN
+`docker-compose.yml` builds a wheel from this source. Rebuild the CKAN
 service after changing Python, assets or the schema. See the
 [application README](../../../README.md) for the Core source checkout, the
 Compose project, and the pinned Composite and Scheming dependencies. Core

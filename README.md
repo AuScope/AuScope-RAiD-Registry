@@ -8,11 +8,11 @@ The RAiD development stack runs CKAN 2.12.1 on Python 3.14 with PostgreSQL, Solr
 
 ## Run locally
 
-Install Docker with the Compose V2 plugin and place a compatible Core checkout at `../ckanext-auscope-core`. For image builds, set `GIT_AUTH_TOKEN` in your shell to a GitHub token with read access to the private AuScope Composite repository. Compose passes it to BuildKit as a build secret. From the repository root, copy the environment template if you haven't already. Keep the development values local.
+Install Docker with the Compose V2 plugin and place a compatible Core checkout at `../ckanext-auscope-core`. The image build fetches the pinned Composite revision from GitHub. From the repository root, copy the environment template if you haven't already. Keep the development values local.
 
 ```sh
 cp .env.raid.example .env.raid
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml up -d --build --wait --wait-timeout 240
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --build --wait --wait-timeout 240
 ```
 
 Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first startup. Use the credentials in `.env.raid` to sign in at `/user/login`. Create or select a CKAN organization, then open `/raid/new` to create a research activity or `/raid` to search RAiD records.
@@ -25,7 +25,6 @@ Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first 
 | `RAID_ADMIN_NAME` | Initial CKAN sysadmin username. Defaults to `raid_admin`. |
 | `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
 | `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
-| `GIT_AUTH_TOKEN` | Build secret with read access to `AuScope/ckanext-auscope-composite`. Set it through your shell or CI secret store. |
 | `RAID_CORE_SOURCE_DIR` | Core checkout for image builds and the optional development mount. Defaults to `../ckanext-auscope-core`. |
 | `RAID_CORE_BUILD_CONTEXT` | Optional Core build context override, such as a Git URL pinned to a compatible commit. |
 | `RAID_COMPOSITE_SOURCE_DIR` | Composite checkout for the same override. Defaults to `../ckanext-auscope-composite`. |
@@ -37,9 +36,9 @@ Set database passwords before the first startup. PostgreSQL creates its accounts
 See [Develop Core against RAiD](docs/raid-extension.md#develop-core-against-raid) for the opt-in bind mount, import check, and restart, reinstall and rebuild commands.
 
 ```sh
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml ps
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml logs -f ckan
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.raid.yml down
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml ps
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml logs -f ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml down
 ```
 
 With the base Compose file, run the startup command again after editing the in-repository RAiD extension or updating an image or package pin. If you enabled the Core override, use the rebuild command in the Core guide to keep it enabled. `down` preserves the development volumes. If the host port changes, use that port in the URLs below.
@@ -71,10 +70,11 @@ See the [RAiD extension guide](docs/raid-extension.md) for testing and pinned im
 
 ## Registry scope
 
+For building and publishing the RAiD production image, see [Deploy AuScope RAiD](docs/raid-deployment.md).
+
 - Local authentication, dataset permissions and search follow standard CKAN behavior. Review AAF/OIDC, case-insensitive email login, organization roles, private record access and publication transitions before adopting a production workflow. The legacy PIDINST theme overrode authentication, action authorization, DOI publication rules and search filters.
 - DataStore and DataPusher are outside the Phase 1 service set. The legacy DataPusher image is `0.0.20`. If tabular ingestion becomes a requirement, validate it with CKAN 2.12.1, DataStore permissions and a scoped CKAN API token before enabling it.
 - The `raid` type stores local research activity metadata. Registration and minting belong to a later phase.
-- The inherited PIDINST Compose files, deployment workflows, extension source and startup overrides serve the legacy setup. Phase 1 uses `docker-compose.raid.yml` and starts with its own data.
 
 ## License
 
@@ -88,7 +88,7 @@ if (-not (Test-Path .env.raid)) {
 $raidCore = @(
     '-p', 'auscope-raid-bootstrap',
     '--env-file', '.env.raid',
-    '-f', 'docker-compose.raid.yml',
+    '-f', 'docker-compose.yml',
     '-f', 'docker-compose.raid.core-dev.yml'
 )
 
