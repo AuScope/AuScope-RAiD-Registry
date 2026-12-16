@@ -8,7 +8,7 @@ The RAiD development stack runs CKAN 2.12.1 on Python 3.14 with PostgreSQL, Solr
 
 ## Run locally
 
-Install Docker with the Compose V2 plugin and place a compatible Core checkout at `../ckanext-auscope-core`. The image build fetches the pinned Composite revision from GitHub. From the repository root, copy the environment template if you haven't already. Keep the development values local.
+Install Docker with the Compose V2 plugin. The default image build fetches the pinned Core and Composite revisions from GitHub. From the repository root, copy the environment template if you haven't already. Keep the development values local.
 
 ```sh
 cp .env.raid.example .env.raid
@@ -25,15 +25,25 @@ Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first 
 | `RAID_ADMIN_NAME` | Initial CKAN sysadmin username. Defaults to `raid_admin`. |
 | `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
 | `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
-| `RAID_CORE_SOURCE_DIR` | Core checkout for image builds and the optional development mount. Defaults to `../ckanext-auscope-core`. |
-| `RAID_CORE_BUILD_CONTEXT` | Optional Core build context override, such as a Git URL pinned to a compatible commit. |
-| `RAID_COMPOSITE_SOURCE_DIR` | Composite checkout for the same override. Defaults to `../ckanext-auscope-composite`. |
+| `RAID_CORE_SOURCE_DIR` | Core checkout for the opt-in build and development mount. Defaults to `../ckanext-auscope-core`. |
+| `RAID_CORE_BUILD_CONTEXT` | Core source for the opt-in build, such as a Git URL pinned to a compatible commit. Takes precedence over `RAID_CORE_SOURCE_DIR`. |
+| `RAID_COMPOSITE_SOURCE_DIR` | Composite checkout for the optional development mount. Defaults to `../ckanext-auscope-composite`. |
 
 Set database passwords before the first startup. PostgreSQL creates its accounts when the development volume is empty. The commands specify the RAiD project and environment file so the legacy `.env`, containers and volumes can be used independently. The RAiD project owns its CKAN storage, PostgreSQL data and Solr index. Backend services are reachable over the Compose network.
 
 ## Development workflow
 
-See [Develop Core against RAiD](docs/raid-extension.md#develop-core-against-raid) for the opt-in bind mount, import check, and restart, reinstall and rebuild commands.
+### Build with a local Core checkout
+
+Place a compatible Core checkout at `../ckanext-auscope-core` or set `RAID_CORE_SOURCE_DIR` to its path. Add the local Core override when building or rebuilding the stack.
+
+```sh
+docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml -f docker-compose.local-core.yml up -d --build --wait --wait-timeout 240
+```
+
+For editable installs and bind mounts, see [Develop Core, Composite and RAiD together](docs/raid-extension.md#develop-core-composite-and-raid-together).
+
+### Manage the stack
 
 ```sh
 docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml ps
@@ -41,7 +51,7 @@ docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.
 docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml down
 ```
 
-With the base Compose file, run the startup command again after editing the in-repository RAiD extension or updating an image or package pin. If you enabled the Core override, use the rebuild command in the Core guide to keep it enabled. `down` preserves the development volumes. If the host port changes, use that port in the URLs below.
+Run the startup command for your chosen workflow again after editing the in-repository RAiD extension or updating an image or package pin. `down` preserves the development volumes. If the host port changes, use that port in the URLs below.
 
 ```sh
 curl -fsS http://localhost:5012/api/3/action/status_show
@@ -59,12 +69,12 @@ Expect CKAN version `2.12.1`, enabled `auscope_core`, `auscope_composite`, `ausc
 | PostgreSQL | `postgres:17.10-alpine` |
 | Solr | `ckan/ckan-solr:2.12-solr9.9` |
 | Redis | `redis:7.4.12-alpine` |
-| AuScope Core | Named build context containing the shared PID lookup |
+| AuScope Core | `fb16f262c8ed3c21c61ce0d686d01c8c9117d16d` |
 | AuScope Composite 0.1.0 | `2b62536825580ff6a49fc1364d13719710e8a688` |
 | CKAN Scheming 3.1.0 | `de22cc4ecf091ef50cd473be2b6baa767c7ff2d4` |
 | Python dependencies added by Scheming | `ckanapi==4.11`, `docopt==0.6.2` |
 
-The CKAN image builds wheels from the named Core context, the Scheming commit in [ckan/raid/requirements.txt](ckan/raid/requirements.txt), the Composite commit in [ckan/raid/Dockerfile](ckan/raid/Dockerfile), and `ckan/src/ckanext-auscope-raid`. Compose enables `auscope_core`, `auscope_composite`, `auscope_raid`, `scheming_datasets`, `image_view`, `text_view` and `envvars`. Scheming loads its built-in and Composite presets and the packaged RAiD schema. The official CKAN image supplies initialization and the development server. RAiD uses its own session and remember-me cookie names so it can share the localhost hostname with the legacy stack. The PostgreSQL image reuses the repository's CKAN database initialization script and normalizes its line endings during the build.
+The CKAN image builds wheels from the Core and Composite commits in [ckan/raid/Dockerfile](ckan/raid/Dockerfile), the Scheming commit in [ckan/raid/requirements.txt](ckan/raid/requirements.txt), and `ckan/src/ckanext-auscope-raid`. Compose enables `auscope_core`, `auscope_composite`, `auscope_raid`, `scheming_datasets`, `image_view`, `text_view` and `envvars`. Scheming loads its built-in and Composite presets and the packaged RAiD schema. The official CKAN image supplies initialization and the development server. RAiD uses its own session and remember-me cookie names so it can share the localhost hostname with the legacy stack. The PostgreSQL image reuses the repository's CKAN database initialization script and normalizes its line endings during the build.
 
 See the [RAiD extension guide](docs/raid-extension.md) for testing and pinned image builds and [Composite integration](docs/raid-composite.md) for the optional regression schema.
 
@@ -79,17 +89,3 @@ For building and publishing the RAiD production image, see [Deploy AuScope RAiD]
 ## License
 
 The inherited CKAN Docker setup is copyright 2006–2023 Open Knowledge Foundation and contributors. It is licensed under the [GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html).
-
-
-if (-not (Test-Path .env.raid)) {
-    Copy-Item .env.raid.example .env.raid
-}
-
-$raidCore = @(
-    '-p', 'auscope-raid-bootstrap',
-    '--env-file', '.env.raid',
-    '-f', 'docker-compose.yml',
-    '-f', 'docker-compose.raid.core-dev.yml'
-)
-
-docker compose @raidCore up -d --build --wait --wait-timeout 240

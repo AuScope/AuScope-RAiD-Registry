@@ -1,0 +1,5 @@
+services:
+  ckan:
+    build:
+      additional_contexts:
+        auscope-core-source: ${RAID_CORE_BUILD_CONTEXT:-${RAID_CORE_SOURCE_DIR:-../ckanext-auscope-core}}
