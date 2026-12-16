@@ -31,7 +31,34 @@ docker pull ghcr.io/auscope/auscope-ckan-raid:latest
 
 ## Configure the production runtime
 
-Pin the production image to a published SHA tag or digest in your deployment configuration. Provision PostgreSQL, Solr and Redis, and configure CKAN with its public HTTPS URL, service connections, stable secrets and persistent upload storage. See [.env.prod.example](../.env.prod.example) for example settings. Back up PostgreSQL and CKAN uploads before upgrades, and test recovery and Solr reindexing during staging.
+Provision PostgreSQL, Solr and Redis for each deployment. Use the standalone
+[production Compose file](../docker-compose.prod.yml) for staging and production
+and set `RAID_CKAN_IMAGE` to a published SHA tag or digest. The image starts
+CKAN through `/srv/app/start_ckan.sh` and runs uWSGI on container port 5000.
+
+From the repository root in PowerShell, copy the template and fill in the public
+HTTPS URL, service URLs and deployment secrets before starting CKAN.
+
+```powershell
+if (-not (Test-Path .env.prod)) { Copy-Item .env.prod.example .env.prod }
+# Set the service URLs, image pin and secrets in .env.prod before running these.
+docker compose --env-file .env.prod -f docker-compose.prod.yml config --quiet
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --pull always --wait --wait-timeout 240
+```
+
+For staging on the same Docker host, supply a separate env file, Compose project
+name and host listener port. Give staging its own database, Solr core, Redis
+database and CKAN storage volume.
+
+Set both `CKAN___API_TOKEN__JWT__ENCODE__SECRET` and
+`CKAN___API_TOKEN__JWT__DECODE__SECRET` to the same stable `string:<secret>` for
+symmetric signing. If you already use a signing key from `RAID_JWT_SECRET`,
+copy its full value to both settings to keep existing API tokens valid. Use the
+same session, CSRF and signing keys across replicas of a deployment.
+
+The Compose project stores uploads in its `ckan_storage` volume. Back up
+PostgreSQL and CKAN uploads before upgrades, and test recovery and Solr
+reindexing in staging.
 
 ## Configure the HTTPS entry point
 
@@ -39,4 +66,4 @@ Forward HTTP to the CKAN host listener. Preserve the original `Host` and set `X-
 
 After startup, check `/api/3/action/status_show` for CKAN 2.12.1 and the expected plugins, `/api/3/action/package_search` for search, and `/api/3/action/scheming_dataset_schema_list` for the regular RAiD schema. Verify sign-in and an authenticated form submission through the HTTPS endpoint in staging.
 
-The local RAiD stack uses `docker-compose.yml` and `.env.raid`.
+The local RAiD stack uses `docker-compose.yml` and `.env.dev`.

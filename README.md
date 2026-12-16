@@ -8,58 +8,99 @@ The RAiD development stack runs CKAN 2.12.1 on Python 3.14 with PostgreSQL, Solr
 
 ## Run locally
 
-Install Docker with the Compose V2 plugin. The default image build fetches the pinned Core and Composite revisions from GitHub. From the repository root, copy the environment template if you haven't already. Keep the development values local.
+Install Docker Desktop with Compose V2. From the repository root in PowerShell,
+create the local environment file if needed. The default build fetches Core and
+Composite at pinned revisions and uses the RAiD extension from this checkout.
 
-```sh
-cp .env.raid.example .env.raid
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --build --wait --wait-timeout 240
+```powershell
+if (-not (Test-Path .env.dev)) { Copy-Item .env.dev.example .env.dev }
+docker compose --env-file .env.dev up -d --build --wait --wait-timeout 240
 ```
 
-Open <http://localhost:5012/>. The image creates a local CKAN sysadmin on first startup. Use the credentials in `.env.raid` to sign in at `/user/login`. Create or select a CKAN organization, then open `/raid/new` to create a research activity or `/raid` to search RAiD records.
+Open <http://localhost:5012/>. Sign in at `/user/login` with the configured
+`CKAN_SYSADMIN_*` account. Create or select a CKAN organization, then use
+`/raid/new` to create a research activity or `/raid` to search RAiD records.
+Set `RAID_CKAN_PORT` in `.env.dev` to change the host port.
 
-| Variable | Purpose |
+### Migrate an existing local stack
+
+Keep your existing env file as a backup. Use `.env.raid` as the source for the
+values below, or `.env` if you previously stored the RAiD settings there. If you
+have a PIDINST-era `.env.dev`, save it under a separate local filename first
+(for example, `.env.legacy.dev`). Start from `.env.dev.example` and copy the
+values into `.env.dev` using these names.
+
+| Old setting | Setting in `.env.dev` |
 | --- | --- |
-| `RAID_DB_PASSWORD` | Required PostgreSQL application password. Use letters, digits, hyphens or underscores so it can be embedded in the database URL. |
-| `RAID_POSTGRES_PASSWORD` | Required PostgreSQL bootstrap administrator password. |
-| `RAID_ADMIN_PASSWORD` | Required initial CKAN sysadmin password. |
-| `RAID_ADMIN_NAME` | Initial CKAN sysadmin username. Defaults to `raid_admin`. |
-| `RAID_ADMIN_EMAIL` | Initial CKAN sysadmin email. Defaults to `raid-admin@example.test`. |
-| `RAID_CKAN_PORT` | Loopback port for CKAN. Defaults to `5012`. |
-| `RAID_CORE_SOURCE_DIR` | Core checkout for the opt-in build and development mount. Defaults to `../ckanext-auscope-core`. |
-| `RAID_CORE_BUILD_CONTEXT` | Core source for the opt-in build, such as a Git URL pinned to a compatible commit. Takes precedence over `RAID_CORE_SOURCE_DIR`. |
-| `RAID_COMPOSITE_SOURCE_DIR` | Composite checkout for the optional development mount. Defaults to `../ckanext-auscope-composite`. |
+| `RAID_DB_PASSWORD` | `CKAN_DB_PASSWORD` |
+| `RAID_POSTGRES_PASSWORD` | `POSTGRES_PASSWORD` |
+| `RAID_ADMIN_NAME` | `CKAN_SYSADMIN_NAME` |
+| `RAID_ADMIN_EMAIL` | `CKAN_SYSADMIN_EMAIL` |
+| `RAID_ADMIN_PASSWORD` | `CKAN_SYSADMIN_PASSWORD` |
+| `RAID_CKAN_PORT`, `AUSCOPE_ORCID_*`, `CKANEXT__AUSCOPE_CORE__*`, and source overrides | Copy as-is |
 
-Set database passwords before the first startup. PostgreSQL creates its accounts when the development volume is empty. The commands specify the RAiD project and environment file so the legacy `.env`, containers and volumes can be used independently. The RAiD project owns its CKAN storage, PostgreSQL data and Solr index. Backend services are reachable over the Compose network.
+Keep the PostgreSQL passwords already configured in your existing database.
+The template uses `CKAN_DB_PASSWORD` in `CKAN_SQLALCHEMY_URL`. If you manually
+configured a password with URL-reserved characters, keep the raw password in
+`CKAN_DB_PASSWORD` and set the URL explicitly with the percent-encoded password.
+PostgreSQL creates the accounts only when its volume is empty. The initial CKAN
+sysadmin settings also apply at account creation. Keep your existing login
+credentials for accounts already in the database.
+
+Compose defaults to the existing project name `auscope-raid-bootstrap` and
+reuses its `ckan_storage`, `pg_data` and `solr_data` volumes. If you previously
+used another project name, pass the same `-p <name>` when starting the stack.
+Use `down` without `--volumes` when stopping a stack whose data you want to keep.
+The real `.env.dev` and `.env.prod` files are ignored by Git.
 
 ## Development workflow
 
-### Build with a local Core checkout
+### Edit Core, Composite and RAiD together
 
-Place a compatible Core checkout at `../ckanext-auscope-core` or set `RAID_CORE_SOURCE_DIR` to its path. Add the local Core override when building or rebuilding the stack.
+Place Core and Composite in sibling directories named `ckanext-auscope-core`
+and `ckanext-auscope-composite`, or set `RAID_CORE_SOURCE_DIR` and
+`RAID_COMPOSITE_SOURCE_DIR` in `.env.dev`. The override mounts both checkouts
+and the in-repository RAiD extension, installs them in editable mode and runs
+the CKAN development startup script.
 
-```sh
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml -f docker-compose.local-core.yml up -d --build --wait --wait-timeout 240
+```powershell
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build --wait --wait-timeout 240
 ```
 
-For editable installs and bind mounts, see [Develop Core, Composite and RAiD together](docs/raid-extension.md#develop-core-composite-and-raid-together).
+See [Develop Core, Composite and RAiD together](docs/raid-extension.md#develop-core-composite-and-raid-together)
+for restart and import checks.
+
+### Build with a local Core checkout
+
+To package Core from a local checkout, add `docker-compose.local-core.yml`.
+It uses `RAID_CORE_BUILD_CONTEXT`, then `RAID_CORE_SOURCE_DIR`, and defaults
+to `../ckanext-auscope-core`.
+
+```powershell
+docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.local-core.yml up -d --build --wait --wait-timeout 240
+```
 
 ### Manage the stack
 
-```sh
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml ps
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml logs -f ckan
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml down
+```powershell
+docker compose --env-file .env.dev ps
+docker compose --env-file .env.dev logs -f ckan
+docker compose --env-file .env.dev down
 ```
 
-Run the startup command for your chosen workflow again after editing the in-repository RAiD extension or updating an image or package pin. `down` preserves the development volumes. If the host port changes, use that port in the URLs below.
+For the standard stack, rerun the startup command after editing the in-repository
+RAiD extension or updating a build pin. Use the configured host port for API checks.
 
-```sh
-curl -fsS http://localhost:5012/api/3/action/status_show
-curl -fsS http://localhost:5012/api/3/action/package_search
-curl -fsS http://localhost:5012/api/3/action/scheming_dataset_schema_list
+```powershell
+Invoke-RestMethod http://localhost:5012/api/3/action/status_show
+Invoke-RestMethod http://localhost:5012/api/3/action/package_search
+Invoke-RestMethod http://localhost:5012/api/3/action/scheming_dataset_schema_list
 ```
 
-Expect CKAN version `2.12.1`, enabled `auscope_core`, `auscope_composite`, `auscope_raid` and `scheming_datasets` extensions, successful dataset search, and `raid` in the Scheming schema list. A fresh database starts with an empty catalogue.
+Expect CKAN version `2.12.1`, enabled `auscope_core`, `auscope_composite`,
+`auscope_raid` and `scheming_datasets` extensions, successful dataset search,
+and `raid` in the Scheming schema list. A fresh database starts with an empty
+catalogue.
 
 ## Dependencies and configuration
 

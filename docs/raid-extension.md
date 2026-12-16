@@ -6,15 +6,15 @@ image installs a wheel built from this directory. Rebuild the RAiD CKAN service
 to pick up edits.
 
 ```powershell
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml build ckan
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --no-build --no-deps --wait ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.dev -f docker-compose.yml build ckan
+docker compose -p auscope-raid-bootstrap --env-file .env.dev -f docker-compose.yml up -d --no-build --no-deps --wait ckan
 ```
 
 ## Develop Core, Composite and RAiD together
 
-From the RAiD repository root, use the existing `.env.raid` and the sibling
+From the RAiD repository root, use the existing `.env.dev` and the sibling
 Core and Composite checkouts. Set `RAID_CORE_SOURCE_DIR` or
-`RAID_COMPOSITE_SOURCE_DIR` in `.env.raid` or your shell if either checkout is
+`RAID_COMPOSITE_SOURCE_DIR` in `.env.dev` or your shell if either checkout is
 elsewhere. The development override installs Core, Composite and the RAiD
 extension in editable mode and verifies all three import paths. Setuptools
 writes generated package metadata to the mounted checkouts during startup.
@@ -22,8 +22,8 @@ writes generated package metadata to the mounted checkouts during startup.
 In PowerShell, start a fresh stack with the override:
 
 ```powershell
-$raid = @('-p', 'auscope-raid-bootstrap', '--env-file', '.env.raid', '-f', 'docker-compose.yml')
-$raidCore = $raid + @('-f', 'docker-compose.raid.core-dev.yml')
+$raid = @('-p', 'auscope-raid-bootstrap', '--env-file', '.env.dev', '-f', 'docker-compose.yml')
+$raidCore = $raid + @('-f', 'docker-compose.dev.yml')
 docker compose @raidCore up -d --build --wait --wait-timeout 240
 ```
 
@@ -53,15 +53,13 @@ Check readiness after a restart with `docker compose @raidCore ps ckan` and
 inspect startup with `docker compose @raidCore logs --tail 60 ckan`. Return to
 the pinned wheel with
 `docker compose @raid up -d --no-build --no-deps --wait --wait-timeout 240 ckan`.
-These commands use the existing RAiD project and its named volumes. PIDINST
-uses its own Compose files and `.env`.
+These commands use the existing RAiD project and its named volumes.
 
 ### Enable geographic search locally
 
-Start with the Core development override above. For live search, set
-the approved Nominatim service root in the ignored `.env.raid` file, along with an
-identifying User-Agent. Include a path prefix if the service has one. The
-Core client appends `/search`.
+For live search, set the approved Nominatim service root and an identifying
+User-Agent in the ignored `.env.dev` file. Include a path prefix if the service
+has one. The Core client appends `/search`.
 
 ```dotenv
 CKANEXT__AUSCOPE_CORE__GEOGRAPHY__BASE_URL=https://nominatim.example.org
@@ -72,10 +70,9 @@ CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_SLOTS=512
 CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_TTL_SECONDS=900
 ```
 
-The normal `$raidCore` command reads `.env.raid` and the Core development
-override passes these settings to CKAN. Use a separate environment file without
-these settings for test stacks that should run without live search. Recreate CKAN
-to apply changes. Clear the base URL and recreate CKAN to disable
+Both the standard and editable stacks pass these settings from `.env.dev` to
+CKAN. Use a separate environment file without these settings for test stacks
+that should run without live search. Recreate CKAN to apply changes. Clear the base URL and recreate CKAN to disable
 lookup. The existing Compose Redis service supplies the shared cache and rate
 limit. Point all CKAN workers and replicas of the application at that same Redis
 database. Sign in, open **Geographic coverage**, select **Add Location** and use
@@ -270,7 +267,7 @@ when appropriate.
 
 ```powershell
 $env:RAID_CKAN_PORT = '5014'
-$raidTestStack = @('-p', 'auscope-raid-phase2b-test', '--env-file', '.env.raid', '-f', 'docker-compose.yml')
+$raidTestStack = @('-p', 'auscope-raid-phase2b-test', '--env-file', '.env.dev', '-f', 'docker-compose.yml')
 docker compose @raidTestStack up -d --build --wait --wait-timeout 240
 $env:RAID_TEST_URL = 'http://localhost:5014'
 $env:PLAYWRIGHT_BROWSER_PATH = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'

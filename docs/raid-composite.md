@@ -16,7 +16,7 @@ BuildKit fetches the pinned Composite commit from GitHub. The builder creates
 wheels and the runtime image installs them. See the [RAiD setup](../README.md#run-locally).
 
 ```sh
-docker compose -p auscope-raid-bootstrap --env-file .env.raid -f docker-compose.yml up -d --build --wait --wait-timeout 240
+docker compose -p auscope-raid-bootstrap --env-file .env.dev -f docker-compose.yml up -d --build --wait --wait-timeout 240
 ```
 
 The same Dockerfile is used in the
@@ -76,7 +76,7 @@ uv and Microsoft Edge. For another Chromium installation, set
 
 ```powershell
 $env:RAID_CKAN_PORT = '5013'
-$stack = @('-p', 'auscope-raid-composite-test', '--env-file', '.env.raid', '-f', 'docker-compose.yml', '-f', 'docker-compose.raid.composite-test.yml')
+$stack = @('-p', 'auscope-raid-composite-test', '--env-file', '.env.dev', '-f', 'docker-compose.yml', '-f', 'docker-compose.raid.composite-test.yml')
 docker compose @stack up -d --build --wait --wait-timeout 240
 $env:RAID_TEST_URL = 'http://localhost:5013'
 $env:PLAYWRIGHT_BROWSER_PATH = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'

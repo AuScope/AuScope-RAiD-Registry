@@ -24,4 +24,7 @@ __pycache__/
 .tmp_pycache/
 
 .env.raid
+.env.local
 .env.legacy
+.env.legacy.dev
+.env.dev

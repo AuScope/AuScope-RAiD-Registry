@@ -8,20 +8,25 @@ services:
       dockerfile: raid/Dockerfile
     command: ["/srv/app/start_ckan_development.sh"]
     environment:
-      CKAN__PLUGINS: auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars
-      CKAN__SITE_TITLE: AuScope RAiD Registry
+      CKAN__SITE_TITLE: ${CKAN__SITE_TITLE:-AuScope RAiD Registry}
       CKAN_SITE_ID: auscope-raid
-      CKAN_SITE_URL: http://localhost:${RAID_CKAN_PORT:-5012}
+      CKAN_SITE_URL: ${CKAN_SITE_URL:-http://localhost:${RAID_CKAN_PORT:-5012}}
       CKAN_STORAGE_PATH: /var/lib/ckan
-      CKAN_SQLALCHEMY_URL: postgresql://raid_ckan:${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}@db/raid_ckan
-      CKAN_SOLR_URL: http://solr:8983/solr/ckan
-      CKAN_REDIS_URL: redis://redis:6379/0
-      CKAN_SYSADMIN_NAME: ${RAID_ADMIN_NAME:-raid_admin}
-      CKAN_SYSADMIN_EMAIL: ${RAID_ADMIN_EMAIL:-raid-admin@example.test}
-      CKAN_SYSADMIN_PASSWORD: ${RAID_ADMIN_PASSWORD:?Set RAID_ADMIN_PASSWORD in .env.raid}
+      CKAN_SQLALCHEMY_URL: ${CKAN_SQLALCHEMY_URL:?Set CKAN_SQLALCHEMY_URL in .env.dev}
+      CKAN_SOLR_URL: ${CKAN_SOLR_URL:-http://solr:8983/solr/ckan}
+      CKAN_REDIS_URL: ${CKAN_REDIS_URL:-redis://redis:6379/0}
+      CKAN_SYSADMIN_NAME: ${CKAN_SYSADMIN_NAME:-raid_admin}
+      CKAN_SYSADMIN_EMAIL: ${CKAN_SYSADMIN_EMAIL:-raid-admin@example.test}
+      CKAN_SYSADMIN_PASSWORD: ${CKAN_SYSADMIN_PASSWORD:?Set CKAN_SYSADMIN_PASSWORD in .env.dev}
       AUSCOPE_ORCID_ENVIRONMENT: ${AUSCOPE_ORCID_ENVIRONMENT:-production}
       AUSCOPE_ORCID_CLIENT_ID: ${AUSCOPE_ORCID_CLIENT_ID:-}
       AUSCOPE_ORCID_CLIENT_SECRET: ${AUSCOPE_ORCID_CLIENT_SECRET:-}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__BASE_URL: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__BASE_URL:-}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__USER_AGENT: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__USER_AGENT:-}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__ALLOW_PUBLIC_NOMINATIM: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__ALLOW_PUBLIC_NOMINATIM:-false}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__MIN_INTERVAL_MS: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__MIN_INTERVAL_MS:-1000}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_SLOTS: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_SLOTS:-512}
+      CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_TTL_SECONDS: ${CKANEXT__AUSCOPE_CORE__GEOGRAPHY__CACHE_TTL_SECONDS:-900}
     depends_on:
       db:
         condition: service_healthy
@@ -47,9 +52,9 @@ services:
       dockerfile: Dockerfile.raid
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${RAID_POSTGRES_PASSWORD:?Set RAID_POSTGRES_PASSWORD in .env.raid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.dev}
       CKAN_DB_USER: raid_ckan
-      CKAN_DB_PASSWORD: ${RAID_DB_PASSWORD:?Set RAID_DB_PASSWORD in .env.raid}
+      CKAN_DB_PASSWORD: ${CKAN_DB_PASSWORD:?Set CKAN_DB_PASSWORD in .env.dev}
       CKAN_DB: raid_ckan
     volumes:
       - pg_data:/var/lib/postgresql/data
