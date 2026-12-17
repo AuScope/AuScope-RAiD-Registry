@@ -9,7 +9,7 @@ docker buildx build --load --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
 
-Core is pinned to `fb16f262c8ed3c21c61ce0d686d01c8c9117d16d`, Composite to `2b62536825580ff6a49fc1364d13719710e8a688`, and [Scheming and its additional requirements](../ckan/raid/requirements.txt) are pinned separately. The development build can replace the Core source using [docker-compose.local-core.yml](../docker-compose.local-core.yml). Set `RAID_CORE_BUILD_CONTEXT` to the local Core source directory when it differs from the sibling checkout.
+The [RAiD Dockerfile](../ckan/raid/Dockerfile) pins Core and Composite. [Scheming and its additional requirements](../ckan/raid/requirements.txt) are pinned separately. The development build can replace the Core source using [docker-compose.local-core.yml](../docker-compose.local-core.yml). Set `RAID_CORE_BUILD_CONTEXT` to the local Core source directory when it differs from the sibling checkout.
 
 ## Configure GitHub Actions and GHCR
 
@@ -90,6 +90,15 @@ docker run --rm --user root --entrypoint /bin/sh `
 Set `CKANEXT__AUSCOPE_CORE__CALIBRE__ENABLED=true` in the deployment environment
 and recreate CKAN. Check both font URLs for HTTP 200 and inspect the rendered
 fonts in Chrome. The default setting preserves Core's fallback font stacks.
+
+For local development, use the same volume name suffix with your development
+project and `docker-compose.yml`. A development project has its own
+`calibre_fonts` volume. If the stylesheet loads but the WOFFs return 404,
+check that both files were installed in that project's volume.
+
+The RAiD image serves the existing AuScope NCRIS acknowledgement artwork at
+`/base/images/auscope_ncris@2x.png`. The RAiD footer supplies it through Core's
+funding branding block.
 
 ## Configure the HTTPS entry point
 

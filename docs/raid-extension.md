@@ -224,8 +224,9 @@ with native links, buttons and disclosures.
 
 ## Phase 2F compatibility
 
-Keep `auscope_core auscope_composite auscope_raid scheming_datasets` in this
-order for the integrated RAiD stack. The picker loads CKAN's `base/main`, which
+Keep `auscope_raid auscope_core auscope_composite scheming_datasets` in this
+order for the integrated RAiD stack. RAiD precedes Core so CKAN applies the
+RAiD funding branding override to the shared footer. The picker loads CKAN's `base/main`, which
 also loads Select2. Composite can run with Scheming on its own. RAiD's groups
 use Scheming's existing field snippet and native form actions. The grouped
 adapter still selects fields and supplies defaults and CKAN phase inputs,

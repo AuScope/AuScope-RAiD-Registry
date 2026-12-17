@@ -19,7 +19,7 @@ from the application root. Merge these settings into the existing CKAN
 configuration and restart CKAN.
 
 ```ini
-ckan.plugins = auscope_core auscope_composite auscope_raid scheming_datasets
+ckan.plugins = auscope_raid auscope_core auscope_composite scheming_datasets
 scheming.presets = ckanext.scheming:presets.json ckanext.auscope_composite:presets.json
 scheming.dataset_schemas = ckanext.auscope_raid:raid.yaml
 ckan.dataset.create_on_ui_requires_resources = false

@@ -3,7 +3,8 @@ ARG CKAN_BASE_IMAGE=ckan/ckan-dev:2.12.1
 
 # The dev Compose build can replace this stage with its named checkout context.
 FROM scratch AS auscope-core-source
-ADD https://github.com/AuScope/ckanext-auscope-core.git#fb16f262c8ed3c21c61ce0d686d01c8c9117d16d /
+ADD https://github.com/AuScope/ckanext-auscope-core.git#a4d21eb1482a536d04819d08afdeced9b63ab54c /
+
 
 FROM ckan/ckan-dev:2.12.1 AS wheels
 
@@ -22,6 +23,7 @@ FROM ${CKAN_BASE_IMAGE}
 
 USER root
 COPY raid/disable_debug.py /docker-entrypoint.d/disable_debug.py
+COPY src/shared/public/base/images/auscope_ncris@2x.png ${SRC_DIR}/ckan/ckan/public/base/images/
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir /wheels/*.whl
 
@@ -37,7 +39,7 @@ RUN mv /srv/app/wsgi.py /srv/app/ckan_wsgi.py
 COPY raid/proxy_wsgi.py /srv/app/wsgi.py
 
 USER ckan
-ENV CKAN__PLUGINS="auscope_core auscope_composite auscope_raid scheming_datasets image_view text_view envvars"
+ENV CKAN__PLUGINS="auscope_raid auscope_core auscope_composite scheming_datasets image_view text_view envvars"
 
 # CKAN's production prerun can initialize the database before updating plugins.
 RUN ckan config-tool "$CKAN_INI" \
