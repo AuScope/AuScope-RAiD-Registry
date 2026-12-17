@@ -7,6 +7,7 @@ services:
       CKAN_SITE_ID: auscope-raid
       CKAN_SITE_URL: ${CKAN_SITE_URL:?Set CKAN_SITE_URL in .env.prod}
       CKAN__SITE_TITLE: ${CKAN__SITE_TITLE:-AuScope RAiD Registry}
+      CKANEXT__AUSCOPE_CORE__CALIBRE__ENABLED: ${CKANEXT__AUSCOPE_CORE__CALIBRE__ENABLED:-false}
       CKAN_STORAGE_PATH: /var/lib/ckan
       CKAN_SQLALCHEMY_URL: ${CKAN_SQLALCHEMY_URL:?Set CKAN_SQLALCHEMY_URL in .env.prod}
       CKAN_SOLR_URL: ${CKAN_SOLR_URL:?Set CKAN_SOLR_URL in .env.prod}
@@ -31,6 +32,12 @@ services:
       - "${RAID_CKAN_BIND_IP:-127.0.0.1}:${RAID_CKAN_PORT:-8080}:5000"
     volumes:
       - ckan_storage:/var/lib/ckan
+      - type: volume
+        source: calibre_fonts
+        target: /srv/app/src/ckan/ckan/public/base/fonts
+        read_only: true
+        volume:
+          nocopy: true
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:5000/api/3/action/status_show"]
       interval: 10s
@@ -39,4 +46,5 @@ services:
       start_period: 30s
 
 volumes:
+  calibre_fonts:
   ckan_storage:

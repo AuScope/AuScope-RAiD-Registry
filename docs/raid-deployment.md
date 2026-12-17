@@ -9,7 +9,7 @@ docker buildx build --load --build-arg CKAN_BASE_IMAGE=ckan/ckan-base:2.12.1 \
   -f ckan/raid/Dockerfile -t auscope-raid-ckan:2.12.1-production ckan
 ```
 
-Core is pinned to `fb16f262c8ed3c21c61ce0d686d01c8c9117d16d`, Composite to `2b62536825580ff6a49fc1364d13719710e8a688`, and [Scheming and its additional requirements](../ckan/raid/requirements.txt) are pinned separately. The development build can replace the Core source with a local named context.
+Core is pinned to `fb16f262c8ed3c21c61ce0d686d01c8c9117d16d`, Composite to `2b62536825580ff6a49fc1364d13719710e8a688`, and [Scheming and its additional requirements](../ckan/raid/requirements.txt) are pinned separately. The development build can replace the Core source using [docker-compose.local-core.yml](../docker-compose.local-core.yml). Set `RAID_CORE_BUILD_CONTEXT` to the local Core source directory when it differs from the sibling checkout.
 
 ## Configure GitHub Actions and GHCR
 
@@ -59,6 +59,37 @@ same session, CSRF and signing keys across replicas of a deployment.
 The Compose project stores uploads in its `ckan_storage` volume. Back up
 PostgreSQL and CKAN uploads before upgrades, and test recovery and Solr
 reindexing in staging.
+
+## Enable Calibre fonts
+
+Use a RAiD image built with a Core revision that includes the Calibre Webassets
+bundle. Once that revision has been pushed, update the Core pin in
+[ckan/raid/Dockerfile](../ckan/raid/Dockerfile). For local testing, select the
+Calibre revision using the local Core build override.
+
+Populate the Compose project's `calibre_fonts` volume with licensed copies
+of `CalibreWeb-Light.woff` and `CalibreWeb-Medium.woff` from the deployment's
+approved asset source. The standard Compose files mount the volume read-only
+inside CKAN's public directory. CKAN serves both files under `/base/fonts/`.
+
+For example, after pulling the deployment image, use PowerShell on the Docker
+host to provision the volume. Use the same Compose project name when starting
+the service. Replace the source directory and image with the deployment values.
+
+```powershell
+$project = 'auscope-raid-production'
+$fontSource = (Resolve-Path './approved-fonts').Path
+$image = 'ghcr.io/auscope/auscope-ckan-raid:<tag>'
+docker compose -p $project --env-file .env.prod -f docker-compose.prod.yml create ckan
+docker run --rm --user root --entrypoint /bin/sh `
+  --mount "type=bind,source=$fontSource,target=/approved,readonly" `
+  --mount "type=volume,source=${project}_calibre_fonts,target=/fonts" `
+  $image -ec 'test -s /approved/CalibreWeb-Light.woff && test -s /approved/CalibreWeb-Medium.woff && install -m 0644 /approved/CalibreWeb-Light.woff /approved/CalibreWeb-Medium.woff /fonts/'
+```
+
+Set `CKANEXT__AUSCOPE_CORE__CALIBRE__ENABLED=true` in the deployment environment
+and recreate CKAN. Check both font URLs for HTTP 200 and inspect the rendered
+fonts in Chrome. The default setting preserves Core's fallback font stacks.
 
 ## Configure the HTTPS entry point
 
