@@ -3,6 +3,8 @@
 !raid/disable_debug.py
 !raid/proxy_wsgi.py
 !src/shared/public/base/images/auscope_ncris@2x.png
+!src/shared/public/base/fonts/CalibreWeb-Light.woff
+!src/shared/public/base/fonts/CalibreWeb-Medium.woff
 !src/ckanext-auscope-raid/**
 src/ckanext-auscope-raid/.git
 src/ckanext-auscope-raid/.venv

@@ -24,6 +24,11 @@ FROM ${CKAN_BASE_IMAGE}
 USER root
 COPY raid/disable_debug.py /docker-entrypoint.d/disable_debug.py
 COPY src/shared/public/base/images/auscope_ncris@2x.png ${SRC_DIR}/ckan/ckan/public/base/images/
+COPY --chmod=0644 \
+    src/shared/public/base/fonts/CalibreWeb-Light.woff \
+    src/shared/public/base/fonts/CalibreWeb-Medium.woff \
+    ${SRC_DIR}/ckan/ckan/public/base/fonts/
+RUN chmod 0755 ${SRC_DIR}/ckan/ckan/public/base/fonts
 RUN --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
     python -m pip install --no-cache-dir /wheels/*.whl
 
